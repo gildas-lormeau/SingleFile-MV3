@@ -276,6 +276,7 @@ if (typeof globalThis == "undefined") {
 			}),
 			query: options => nativeAPI.tabs.query(options),
 			create: createProperties => nativeAPI.tabs.create(createProperties),
+			duplicate: (tabId, duplicateProperties) => nativeAPI.tabs.duplicate(tabId, duplicateProperties),
 			get: options => nativeAPI.tabs.get(options),
 			remove: tabId => nativeAPI.tabs.remove(tabId),
 			update: (tabId, updateProperties) => nativeAPI.tabs.update(tabId, updateProperties)
