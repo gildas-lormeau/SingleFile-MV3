@@ -197,17 +197,13 @@ async function run() {
 	// real input gives the page a user activation, and the editor then asks before it is left with
 	// unsaved changes: the question is answered here, otherwise it is displayed on the screen of
 	// the developer and holds the suite
-	// a prompt of the editor is answered with promptAnswer, or dismissed when there is none, and is
-	// recorded for the test that expects it
-	const promptDialogs = [];
-	let promptAnswer;
+	// a native prompt of the editor is dismissed for the same reason
 	cdp.Page.addEventListener("javascriptDialogOpening", event => {
 		if (event.params.type == "beforeunload") {
 			cdp.Page.handleJavaScriptDialog({ accept: true }, sessionId).catch(() => { });
 		}
 		if (event.params.type == "prompt") {
-			promptDialogs.push(event.params);
-			cdp.Page.handleJavaScriptDialog(promptAnswer === undefined ? { accept: false } : { accept: true, promptText: promptAnswer }, sessionId).catch(() => { });
+			cdp.Page.handleJavaScriptDialog({ accept: false }, sessionId).catch(() => { });
 		}
 	});
 	await waitFor(async () => {
@@ -444,28 +440,35 @@ async function run() {
 	await waitFor(() => evalInPage("innerHeight != " + smallScreen.height + " || undefined"), "toolbar drag: screen restored");
 
 	// the message of the infobar is asked when the page is saved, and the editor lets the user
-	// change it afterwards: the button asks for it in a prompt holding the current message, where
-	// a line break is written \n as in the infobar template of the options
+	// change it afterwards: the button asks for it in a dialog holding the current message in a
+	// field of several lines (the native prompt it replaced had one line, and Enter validated it)
 	const INFOBAR_MESSAGE = "(singlefile.helper.extractInfobarData(document) || {}).infobarContent || ''";
 	const DISPLAYED_INFOBAR_MESSAGE = "(() => { const infobar = document.querySelector('.editor-container single-file-infobar'); return infobar && infobar.shadowRoot.querySelector('.infobar-content span').textContent; })()";
 	const savedMessage = await evalInFrame(INFOBAR_MESSAGE);
 	await assertEquals("infobar message: the button is displayed", () => evalInPage("document.querySelector('.edit-infobar-button').hidden"), false);
 	await waitFor(() => evalInPage(DISPLAYED_INFOBAR_MESSAGE + " != null || undefined"), "infobar message: the infobar is displayed in the editor");
-	await assertEquals("infobar message: the prompt holds the saved message", () => editInfobarMessage("edited message\\nsecond line"), savedMessage);
+	await assertEquals("infobar message: the dialog holds the saved message", () => editInfobarMessage("edited message\nsecond line"), savedMessage);
 	await waitFor(() => evalInFrame(INFOBAR_MESSAGE + " == 'edited message\\nsecond line' || undefined"), "infobar message: the message is written in the page, on two lines");
 	await waitFor(() => evalInPage(DISPLAYED_INFOBAR_MESSAGE + " == 'edited message\\nsecond line' || undefined"), "infobar message: the infobar displays the new message");
-	await assertEquals("infobar message: the prompt holds the edited message", () => editInfobarMessage(undefined), "edited message\\nsecond line");
-	await assertEquals("infobar message: a dismissed prompt changes nothing", () => evalInFrame(INFOBAR_MESSAGE), "edited message\nsecond line");
-	await editInfobarMessage(savedMessage.replace(/\n/g, "\\n"));
+	await assertEquals("infobar message: the dialog holds the edited message, on two lines", () => editInfobarMessage(undefined), "edited message\nsecond line");
+	await assertEquals("infobar message: a dismissed dialog changes nothing", () => evalInFrame(INFOBAR_MESSAGE), "edited message\nsecond line");
+	await editInfobarMessage(savedMessage);
 	await waitFor(() => evalInFrame(INFOBAR_MESSAGE + " == " + JSON.stringify(savedMessage) + " || undefined"), "infobar message: the saved message is put back");
 	await updateDefaultProfile({ displayInfobarInEditor: false });
 
 	async function editInfobarMessage(answer) {
-		const promptCount = promptDialogs.length;
-		promptAnswer = answer;
 		await evalInPage("document.querySelector('.edit-infobar-button').dispatchEvent(new MouseEvent('mouseup'))");
-		const promptDialog = await poll(() => promptDialogs[promptCount], 10000);
-		return promptDialog ? promptDialog.defaultPrompt : "no prompt was displayed";
+		if (!await poll(() => evalInPage("document.querySelector('.infobar-dialog').open"), 10000)) {
+			return "no dialog was displayed";
+		}
+		const message = await evalInPage("document.querySelector('.infobar-dialog-input').value");
+		if (answer === undefined) {
+			await evalInPage("document.querySelector('.infobar-dialog-cancel-button').click()");
+		} else {
+			await evalInPage("(() => { document.querySelector('.infobar-dialog-input').value = " + JSON.stringify(answer) + "; document.querySelector('.infobar-dialog-ok-button').click(); })()");
+		}
+		await assertEquals("infobar message: the dialog is closed", () => evalInPage("document.querySelector('.infobar-dialog').open"), false);
+		return message;
 	}
 
 	async function dragToolbar(fromY, toY) {
