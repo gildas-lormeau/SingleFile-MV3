@@ -24,6 +24,8 @@ let contexts, createCalls, createResult, sentMessages;
 globalThis.browser = {
 	runtime: {
 		getURL: path => EXTENSION_ORIGIN + path,
+		// processPage names the extension and its version in the options it sends
+		getManifest: () => ({ name: "SingleFile", version: "1.0.0" }),
 		getContexts: async filter => {
 			contexts.filters.push(filter);
 			return contexts.value;

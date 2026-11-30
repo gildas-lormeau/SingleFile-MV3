@@ -556,6 +556,31 @@ async function run() {
 	await assertEquals("plain drop on disk under the dropped filename", () => basename(savedPlainPath), "dropped-plain.html");
 	const savedPlainContent = readFileSync(savedPlainPath).toString();
 	await assertEquals("plain drop save is a plain page with the dropped content", async () => savedPlainContent.includes("Gamma") && !savedPlainContent.includes("data-sfz") && !savedPlainContent.includes("sfz-pages.json"), true);
+
+	// A page saved with "save the filename template data" carries its template, and the editor
+	// evaluates it again when the page is saved from it. {singlefile-name} and {singlefile-version}
+	// are not known by the library that evaluates it: the editor page reads them in the manifest and
+	// hands them to the frame with the save request, so a template naming the version must not come
+	// out with a hole (#1504).
+	const TEMPLATE_PAGE_OPTIONS = {
+		saveUrl: "https://example.com/", saveDate: 0, visitDate: 0, title: "Delta", info: {},
+		filenameTemplate: "saved by {singlefile-name} {singlefile-version}.html",
+		filenameReplacedCharacters: [], filenameReplacementCharacter: "_", filenameReplacementCharacters: [],
+		filenameMaxLengthUnit: "bytes", filenameMaxLength: 192, replaceEmojisInFilename: false
+	};
+	const TEMPLATE_PAGE_CONTENT = "<!DOCTYPE html><html><!--\n Page saved with SingleFile \n url: https://example.com/template\n saved date: Thu Aug 27 2026 00:00:00 GMT+0000\n--><head><meta charset=\"utf-8\"><title>Delta</title></head><body><h1>Delta</h1>" +
+		"<script type=\"application/json\" data-single-file-options>" + JSON.stringify(TEMPLATE_PAGE_OPTIONS) + "</script></body></html>";
+	await evalInFrame("(() => {" +
+		"const file = new File([" + JSON.stringify(TEMPLATE_PAGE_CONTENT) + "], \"dropped-template.html\", { type: \"text/html\" });" +
+		"document.ondrop({ dataTransfer: { files: [file] }, preventDefault: () => { } });" +
+		"})()");
+	await waitFor(() => evalInFrame("(() => { const heading = document.querySelector('h1'); return heading && heading.textContent == 'Delta' || undefined; })()"), "page with a filename template displayed");
+	await evalInPage(FILENAME_CAPTURE_SCRIPT);
+	clearDownloadDir();
+	await evalInPage("document.querySelector('.save-page-button').dispatchEvent(new MouseEvent('mouseup'))");
+	await waitForDownload("page with a filename template downloaded");
+	const extensionVersion = await evalInPage("chrome.runtime.getManifest().version");
+	await assertEquals("filename template: the editor names the extension and its version", () => evalInPage("window.__savedFilename"), "saved by SingleFile " + extensionVersion + ".html");
 	await assertEquals("plain drop save keeps the note added in the editor", async () => savedPlainContent.includes("single-file-note"), true);
 	await assertEquals("plain drop save embeds the notes runtime once", async () => savedPlainContent.split("<script data-template-shadow-root>").length, 2);
 

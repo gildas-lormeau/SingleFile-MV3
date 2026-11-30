@@ -66,6 +66,9 @@ async function createPagesArchive(pages, options) {
 }
 
 async function processPage(options) {
+	const manifest = browser.runtime.getManifest();
+	options.applicationName = manifest.name;
+	options.applicationVersion = manifest.version;
 	await createOffscreenDocument();
 	return browser.runtime.sendMessage({ method: "processPage", options });
 }
