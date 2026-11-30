@@ -197,13 +197,15 @@ async function run() {
 	// real input gives the page a user activation, and the editor then asks before it is left with
 	// unsaved changes: the question is answered here, otherwise it is displayed on the screen of
 	// the developer and holds the suite
-	// a native prompt of the editor is dismissed for the same reason
+	// a native prompt of the editor is dismissed for the same reason, unless a step expects one
+	// and sets the text to answer with
+	let promptAnswer;
 	cdp.Page.addEventListener("javascriptDialogOpening", event => {
 		if (event.params.type == "beforeunload") {
 			cdp.Page.handleJavaScriptDialog({ accept: true }, sessionId).catch(() => { });
 		}
 		if (event.params.type == "prompt") {
-			cdp.Page.handleJavaScriptDialog({ accept: false }, sessionId).catch(() => { });
+			cdp.Page.handleJavaScriptDialog(promptAnswer === undefined ? { accept: false } : { accept: true, promptText: promptAnswer }, sessionId).catch(() => { });
 		}
 	});
 	await waitFor(async () => {
@@ -622,6 +624,61 @@ async function run() {
 	await nestingReader.close();
 	await assertEquals("the saved archive keeps the edit made in the shadow root", () => savedNestingArchiveContent.includes("bold</b> edited"), true);
 	await assertEquals("and carries markers for both forms and nothing else", () => JSON.stringify(Array.from(savedNestingArchiveContent.matchAll(/data-sf-nesting-track-id-start \S+ (\S+?)-->/g), match => JSON.parse(decodeURIComponent(match[1])).attributes.find(([name]) => name == "id")[1])), JSON.stringify(["binner", "sinner"]));
+
+	// An archive protected by a password is opened while the profile has no password. The page asks
+	// for it when it is displayed, with a native prompt of the sandboxed frame, which is answered
+	// here. The frame sends the password it was given to the editor, which needs it to read the
+	// archive when the page is saved: the user is not asked a second time.
+	const ARCHIVE_PASSWORD = "secret";
+	const protectedZip = await import(ZIP_MODULE_URL);
+	const plainReader = new protectedZip.ZipReader(new protectedZip.Uint8ArrayReader(new Uint8Array(readFileSync(SINGLE_PAGE_FIXTURE_PATH))));
+	const protectedWriter = new protectedZip.ZipWriter(new protectedZip.Uint8ArrayWriter(), { password: ARCHIVE_PASSWORD });
+	let protectedEntries = 0;
+	for (const entry of await plainReader.getEntries()) {
+		if (!entry.directory) {
+			await protectedWriter.add(entry.filename, new protectedZip.Uint8ArrayReader(await entry.getData(new protectedZip.Uint8ArrayWriter())));
+			protectedEntries++;
+		}
+	}
+	await plainReader.close();
+	const protectedBase64 = Buffer.from(await protectedWriter.close()).toString("base64");
+	await assertEquals("protected archive: more than one encrypted entry", () => protectedEntries > 1, true);
+	promptAnswer = ARCHIVE_PASSWORD;
+	await openEditorArchive(protectedBase64, "protected.zip.html");
+	await waitFor(() => evalInFrame("document.querySelector('h1') && document.querySelector('h1').textContent == 'Alpha' || undefined"), "protected archive displayed");
+	promptAnswer = undefined;
+	clearDownloadDir();
+	await evalInPage("document.querySelector('.save-page-button').dispatchEvent(new MouseEvent('mouseup'))");
+	const savedProtectedPath = await waitForDownload("protected archive saved with the password typed in the page");
+	await assertEquals("protected archive: the editor did not ask for the password again", () => evalInPage("document.querySelector('.password-dialog').open"), false);
+	await assertEquals("protected archive: the saved page has the content read with the password", () => getProtectedContent(savedProtectedPath), true);
+
+	// Without the password of the frame, the editor asks for it in its own dialog, where the field
+	// is masked, and it asks once although every entry is encrypted. The message below is the one
+	// the frame sends when another archive replaces the protected one: it makes the editor forget.
+	await evalInPage("window.postMessage(JSON.stringify({ method: \"onPassword\" }), \"*\")");
+	clearDownloadDir();
+	await evalInPage("document.querySelector('.save-page-button').dispatchEvent(new MouseEvent('mouseup'))");
+	await waitFor(() => evalInPage("document.querySelector('.password-dialog').open || undefined"), "the editor asks for the password in its dialog");
+	await assertEquals("password dialog: the field is masked", () => evalInPage("document.querySelector('.password-dialog-input').type"), "password");
+	await assertEquals("password dialog: it has its label", () => evalInPage("document.querySelector('.password-dialog-label').textContent.length > 0"), true);
+	await evalInPage("(() => {" +
+		"const input = document.querySelector('.password-dialog-input');" +
+		"input.value = " + JSON.stringify(ARCHIVE_PASSWORD) + ";" +
+		"input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));" +
+		"})()");
+	const savedWithDialogPath = await waitForDownload("protected archive saved with the password typed in the dialog");
+	await assertEquals("password dialog: Enter closes it", () => evalInPage("document.querySelector('.password-dialog').open"), false);
+	await assertEquals("password dialog: the field is emptied", () => evalInPage("document.querySelector('.password-dialog-input').value"), "");
+	await assertEquals("password dialog: the saved page has the content read with the password", () => getProtectedContent(savedWithDialogPath), true);
+
+	async function getProtectedContent(savedFilePath) {
+		const savedReader = new protectedZip.ZipReader(new protectedZip.Uint8ArrayReader(new Uint8Array(readFileSync(savedFilePath))));
+		const indexEntry = (await savedReader.getEntries()).find(entry => entry.filename == "index.html");
+		const content = await indexEntry.getData(new protectedZip.TextWriter(), { password: ARCHIVE_PASSWORD });
+		await savedReader.close();
+		return content.includes("Alpha");
+	}
 
 
 
