@@ -96,6 +96,9 @@ writeFileSync(join(userDataDir, "Default", "Preferences"), JSON.stringify({
 }));
 const chromeArguments = [
 	"--headless=new",
+	// headless Chrome still draws its "download started" animation in real windows on macOS,
+	// one per save of the editor: they follow the position of the browser window
+	"--window-position=-10000,-10000",
 	"--remote-debugging-port=" + DEBUG_PORT,
 	"--user-data-dir=" + userDataDir,
 	"--load-extension=" + EXTENSION_PATH,
@@ -197,15 +200,13 @@ async function run() {
 	// real input gives the page a user activation, and the editor then asks before it is left with
 	// unsaved changes: the question is answered here, otherwise it is displayed on the screen of
 	// the developer and holds the suite
-	// a native prompt of the editor is dismissed for the same reason, unless a step expects one
-	// and sets the text to answer with
-	let promptAnswer;
+	// a native prompt of the editor is dismissed for the same reason
 	cdp.Page.addEventListener("javascriptDialogOpening", event => {
 		if (event.params.type == "beforeunload") {
 			cdp.Page.handleJavaScriptDialog({ accept: true }, sessionId).catch(() => { });
 		}
 		if (event.params.type == "prompt") {
-			cdp.Page.handleJavaScriptDialog(promptAnswer === undefined ? { accept: false } : { accept: true, promptText: promptAnswer }, sessionId).catch(() => { });
+			cdp.Page.handleJavaScriptDialog({ accept: false }, sessionId).catch(() => { });
 		}
 	});
 	await waitFor(async () => {
@@ -626,9 +627,12 @@ async function run() {
 	await assertEquals("and carries markers for both forms and nothing else", () => JSON.stringify(Array.from(savedNestingArchiveContent.matchAll(/data-sf-nesting-track-id-start \S+ (\S+?)-->/g), match => JSON.parse(decodeURIComponent(match[1])).attributes.find(([name]) => name == "id")[1])), JSON.stringify(["binner", "sinner"]));
 
 	// An archive protected by a password is opened while the profile has no password. The page asks
-	// for it when it is displayed, with a native prompt of the sandboxed frame, which is answered
-	// here. The frame sends the password it was given to the editor, which needs it to read the
-	// archive when the page is saved: the user is not asked a second time.
+	// for it when it is displayed, with a native prompt of the sandboxed frame. Headless Chrome
+	// draws that prompt in a real window on the screen of the developer, so the frame gets a
+	// prompt() of the test in its place, which counts its calls and answers with the password; the
+	// sandbox of the frame is then checked for the permission the native one needs. The frame sends
+	// the password it was given to the editor, which needs it to read the archive when the page is
+	// saved: the user is not asked a second time.
 	const ARCHIVE_PASSWORD = "secret";
 	const protectedZip = await import(ZIP_MODULE_URL);
 	const plainReader = new protectedZip.ZipReader(new protectedZip.Uint8ArrayReader(new Uint8Array(readFileSync(SINGLE_PAGE_FIXTURE_PATH))));
@@ -643,10 +647,24 @@ async function run() {
 	await plainReader.close();
 	const protectedBase64 = Buffer.from(await protectedWriter.close()).toString("base64");
 	await assertEquals("protected archive: more than one encrypted entry", () => protectedEntries > 1, true);
-	promptAnswer = ARCHIVE_PASSWORD;
+	// the frame is a target of its own, replaced each time an archive is opened: the new one is held
+	// at its creation, given the script, then released
+	const promptSource = "globalThis.promptCount = 0; globalThis.prompt = () => { globalThis.promptCount++; return " + JSON.stringify(ARCHIVE_PASSWORD) + "; };";
+	const onPromptTargetAttached = event => {
+		const targetSessionId = event.params.sessionId;
+		cdp.Page.addScriptToEvaluateOnNewDocument({ source: promptSource, runImmediately: true }, targetSessionId)
+			.catch(() => { })
+			.then(() => cdp.Runtime.runIfWaitingForDebugger(null, targetSessionId))
+			.catch(() => { });
+	};
+	cdp.Target.addEventListener("attachedToTarget", onPromptTargetAttached);
+	await cdp.Target.setAutoAttach({ autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, sessionId);
 	await openEditorArchive(protectedBase64, "protected.zip.html");
 	await waitFor(() => evalInFrame("document.querySelector('h1') && document.querySelector('h1').textContent == 'Alpha' || undefined"), "protected archive displayed");
-	promptAnswer = undefined;
+	cdp.Target.removeEventListener("attachedToTarget", onPromptTargetAttached);
+	await cdp.Target.setAutoAttach({ autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sessionId);
+	await assertEquals("protected archive: the page asked for the password once", () => evalInFrame("globalThis.promptCount"), 1);
+	await assertEquals("protected archive: the frame of the editor allows a native prompt", () => evalInPage("document.querySelector('iframe').sandbox.contains('allow-modals')"), true);
 	clearDownloadDir();
 	await evalInPage("document.querySelector('.save-page-button').dispatchEvent(new MouseEvent('mouseup'))");
 	const savedProtectedPath = await waitForDownload("protected archive saved with the password typed in the page");
