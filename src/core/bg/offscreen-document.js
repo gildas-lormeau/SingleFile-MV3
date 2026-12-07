@@ -44,6 +44,9 @@ browser.runtime.onMessage.addListener(message => {
 
 async function onMessage({ method, truncated, finished, requestId, url, data, mimeType, options, width, height, tabId, pages }) {
 	if (method == "processPage") {
+		if (options.visitDate) {
+			options.visitDate = new Date(options.visitDate);
+		}
 		const result = await singlefile.getPageData(options, { fetch }, null, null);
 		const blob = new Blob([typeof result.content == "string" ? result.content : new Uint8Array(result.content)], { type: result.mimeType });
 		return {
