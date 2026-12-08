@@ -25,6 +25,8 @@
 
 import "./../../core/bg/page-orphan-hack.js";
 
+document.documentElement.dir = browser.i18n.getMessage("@@bidi_dir");
+
 const optionsTab = document.getElementById("tab-options");
 const pendingsTab = document.getElementById("tab-pendings");
 const batchSaveUrlsTab = document.getElementById("tab-batch-save-urls");

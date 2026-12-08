@@ -38,11 +38,14 @@ const SURFACE_HINT_KEYS = {
 };
 const AUTO_SAVE_LABEL_KEYS = ["menuAutoSaveDisabled", "menuAutoSaveTab", "menuAutoSaveUnpinnedTabs", "menuAutoSaveAllTabs"];
 const DRAG_THRESHOLD = 5;
+const SUBMENU_ARROW = browser.i18n.getMessage("@@bidi_dir") == "rtl" ? "◂" : "▸";
 const AUTO_SCROLL_MARGIN = 40;
 const AUTO_SCROLL_STEP = 12;
 const CHROME_ACTION_MENU_LIMIT = browser.contextMenus && browser.contextMenus.ACTION_MENU_TOP_LEVEL_LIMIT;
 const TAB_MENU_SUPPORTED = Boolean(browser.contextMenus && browser.contextMenus.ContextType && browser.contextMenus.ContextType.TAB);
 const MENU_AUTO_WRAP = Boolean(browser.runtime.getBrowserInfo);
+
+document.documentElement.dir = browser.i18n.getMessage("@@bidi_dir");
 
 const menuList = document.getElementById("menuList");
 const surfaceSelect = document.getElementById("surfaceSelect");
@@ -284,7 +287,7 @@ function renderAddSelect() {
 		const definition = ACTIONS[action];
 		const option = document.createElement("option");
 		option.value = action;
-		option.textContent = getActionLabel(action) + (definition.container || definition.dynamic ? " ▸" : "");
+		option.textContent = getActionLabel(action) + (definition.container || definition.dynamic ? " " + SUBMENU_ARROW : "");
 		return option;
 	}));
 }
@@ -398,7 +401,7 @@ function renderRow(entry, surface, inlineProfiles) {
 	if ((definition.container || definition.dynamic) && !inlineProfiles) {
 		const arrow = document.createElement("span");
 		arrow.className = "menus-arrow";
-		arrow.textContent = "▸";
+		arrow.textContent = SUBMENU_ARROW;
 		row.append(arrow);
 	}
 	row.append(createRemoveButton(entry, surface));
@@ -735,6 +738,7 @@ function moveEntry(surface, uid, delta) {
 function startRename(label, entry) {
 	const input = document.createElement("input");
 	input.type = "text";
+	input.dir = "auto";
 	input.value = effectiveLabel(entry);
 	const derivedLabel = effectiveLabel(Object.assign({}, entry, { label: undefined }));
 	let done = false;
@@ -802,6 +806,7 @@ function renderInspector() {
 		inspectorElement.append(createField(getMessage("menusLabelField"), () => {
 			const input = document.createElement("input");
 			input.type = "text";
+			input.dir = "auto";
 			input.value = entry.label || "";
 			input.placeholder = effectiveLabel(entry);
 			input.addEventListener("change", () => {
