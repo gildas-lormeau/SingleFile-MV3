@@ -810,6 +810,7 @@ async function downloadPage(pageData, options) {
 		return { url };
 	}
 	if (downloadData.cancelled) {
+		await business.cancelTask(pageData.taskId);
 		return { cancelled: true };
 	}
 }
