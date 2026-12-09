@@ -181,7 +181,10 @@ function startWebDAVStub() {
 	return new Promise(resolve => server.listen(0, "127.0.0.1", () => resolve({
 		url: "http://127.0.0.1:" + server.address().port + "/",
 		uploads,
-		close: () => server.close()
+		close: () => {
+			server.close();
+			rmSync(uploadDir, { recursive: true, force: true });
+		}
 	})));
 }
 
