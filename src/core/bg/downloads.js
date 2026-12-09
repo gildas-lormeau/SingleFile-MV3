@@ -299,7 +299,7 @@ async function downloadContent(blob, message, tab) {
 					infobarPositionLeft: message.infobarPositionLeft,
 					infobarPositionRight: message.infobarPositionRight
 				});
-				if (!response) {
+				if (!response || response.cancelled) {
 					throw new Error("upload_cancelled");
 				}
 			}
@@ -445,7 +445,7 @@ async function saveCompressedContent(message, tab, mimeType, compress) {
 	let blobURI, viewerOpened;
 	try {
 		const prompt = filename => promptFilename(tabId, filename);
-		let skipped, response;
+		let skipped, response, downloadCancelled;
 		let hash;
 		({ url: blobURI, hash } = await compress());
 		if (message.openEditor) {
@@ -545,6 +545,7 @@ async function saveCompressedContent(message, tab, mimeType, compress) {
 						infobarPositionLeft: message.infobarPositionLeft,
 						infobarPositionRight: message.infobarPositionRight
 					});
+					downloadCancelled = Boolean(response && response.cancelled);
 				}
 			} else {
 				const blob = await (await fetch(blobURI)).blob();
@@ -555,7 +556,7 @@ async function saveCompressedContent(message, tab, mimeType, compress) {
 			await bookmarks.update(message.bookmarkId, { url: response.url });
 		}
 		ui.onEnd(tabId);
-		if (message.openSavedPage && !message.openEditor && !skipped) {
+		if (message.openSavedPage && !message.openEditor && !skipped && !downloadCancelled) {
 			const uploadedPageURL = getUploadedPageURL(message, response);
 			if (uploadedPageURL) {
 				await openTab(tab, uploadedPageURL);
@@ -564,7 +565,7 @@ async function saveCompressedContent(message, tab, mimeType, compress) {
 				viewerOpened = true;
 			}
 		}
-		if (hash && !skipped) {
+		if (hash && !skipped && !downloadCancelled) {
 			await woleet.anchor(hash, message.woleetKey);
 		}
 	} catch (error) {
@@ -805,6 +806,9 @@ async function downloadPage(pageData, options) {
 			url = "file:///" + encodeSharpCharacter(url);
 		}
 		return { url };
+	}
+	if (downloadData.cancelled) {
+		return { cancelled: true };
 	}
 }
 

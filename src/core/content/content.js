@@ -319,6 +319,16 @@ async function capturePage(message) {
 }
 
 async function processPage(options) {
+	try {
+		return await getPage(options);
+	} finally {
+		if (options.selected || options.optionallySelected) {
+			ui.unmarkSelection();
+		}
+	}
+}
+
+async function getPage(options) {
 	const frames = singlefile.processors.frameTree;
 	let framesSessionId;
 	singlefile.helper.initDoc(document);
@@ -485,9 +495,6 @@ async function processPage(options) {
 			options.infobarContent = await ui.promptInfobarContent(options.infobarContent) || "";
 		}
 		page = await processor.getPageData();
-		if (options.selected || options.optionallySelected) {
-			ui.unmarkSelection();
-		}
 		ui.onEndPage();
 		if (options.displayStats) {
 			console.log("SingleFile stats"); // eslint-disable-line no-console
