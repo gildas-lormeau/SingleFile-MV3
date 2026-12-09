@@ -617,6 +617,28 @@ async function run() {
 	await assertEquals("plain drop save keeps the note added in the editor", async () => savedPlainContent.includes("single-file-note"), true);
 	await assertEquals("plain drop save embeds the notes runtime once", async () => savedPlainContent.split("<script data-template-shadow-root>").length, 2);
 
+	// The file name data of a page saved again from the editor: single-file-core writes its "<"
+	// characters escaped, so that a title cannot end the script element. The editor must read the
+	// same title from both spellings.
+	const ESCAPED_PAGE_OPTIONS = Object.assign({}, TEMPLATE_PAGE_OPTIONS, { title: "a < b </script> c", filenameTemplate: "{page-title}.html" });
+	const escapedPageNames = [];
+	for (const [label, optionsText] of [["escaped", JSON.stringify(ESCAPED_PAGE_OPTIONS).replace(/</g, "\\u003c")], ["plain", JSON.stringify(ESCAPED_PAGE_OPTIONS).replace(/<\//g, "<\\/")]]) {
+		const pageContent = "<!DOCTYPE html><html><!--\n Page saved with SingleFile \n url: https://example.com/escaped\n saved date: Thu Aug 27 2026 00:00:00 GMT+0000\n--><head><meta charset=\"utf-8\"><title>Epsilon</title></head><body><h1>Epsilon " + label + "</h1>" +
+			"<script type=\"application/json\" data-single-file-options>" + optionsText + "</script></body></html>";
+		await evalInFrame("(() => {" +
+			"const file = new File([" + JSON.stringify(pageContent) + "], \"dropped-" + label + ".html\", { type: \"text/html\" });" +
+			"document.ondrop({ dataTransfer: { files: [file] }, preventDefault: () => { } });" +
+			"})()");
+		await waitFor(() => evalInFrame("(() => { const heading = document.querySelector('h1'); return heading && heading.textContent == 'Epsilon " + label + "' || undefined; })()"), "page with " + label + " file name data displayed");
+		await evalInPage(FILENAME_CAPTURE_SCRIPT);
+		clearDownloadDir();
+		await evalInPage("document.querySelector('.save-page-button').dispatchEvent(new MouseEvent('mouseup'))");
+		await waitForDownload("page with " + label + " file name data downloaded");
+		escapedPageNames.push(await evalInPage("window.__savedFilename"));
+	}
+	await assertEquals("file name data: the name holds the words of the title", () => /^a.+b.+script.+c\.html$/.test(escapedPageNames[0]), true);
+	await assertEquals("file name data: the escaped spelling gives the same name as the plain one", () => escapedPageNames[0], escapedPageNames[1]);
+
 	const digestBase64 = readFileSync(DIGEST_FIXTURE_PATH).toString("base64");
 	await openEditorArchive(digestBase64, "classic-digest.html", false);
 	await waitFor(() => evalInFrame("(() => { const heading = document.querySelector('h1'); return heading && heading.textContent == 'Delta' || undefined; })()"), "classic page with template data displayed");
