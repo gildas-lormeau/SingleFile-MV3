@@ -32,6 +32,20 @@ const FILENAME_CAPTURE_SCRIPT = "(() => {" +
 	"}" +
 	"window.__savedFilename = undefined;" +
 	"})()";
+// Records the hash the editor sends for the proof of existence when a save ends, and takes it out
+// of the message: the background would post it to the proof service, which a test must not call.
+const PROOF_CAPTURE_SCRIPT = "(() => {" +
+	"const sendMessage = chrome.runtime.sendMessage.bind(chrome.runtime);" +
+	"window.__proofHash = undefined;" +
+	"chrome.runtime.sendMessage = (...args) => {" +
+	"const message = args[0];" +
+	"if (message && message.method == \"downloads.end\") {" +
+	"window.__proofHash = message.hash || \"\";" +
+	"args[0] = { ...message, hash: null };" +
+	"}" +
+	"return sendMessage(...args);" +
+	"};" +
+	"})()";
 const PLAIN_PAGE_CONTENT = "<!DOCTYPE html><html><!--\n Page saved with SingleFile \n url: https://example.com/plain\n saved date: Thu Aug 27 2026 00:00:00 GMT+0000\n--><head><meta charset=\"utf-8\"><title>Plain page</title></head><body><h1>Gamma</h1></body></html>";
 const NESTING_PAGE_CONTENT = "<!DOCTYPE html><html><!--\n Page saved with SingleFile \n url: https://example.com/nesting\n saved date: Thu Sep 24 2026 00:00:00 GMT+0000\n--><head><meta charset=\"utf-8\"><title>Nesting page</title></head><body>" +
 	"<form id=bouter>" + getNestingMarkers("1.1.1", "binner", "body inner") + "</form>" +
@@ -398,6 +412,22 @@ async function run() {
 	}
 	await updateDefaultProfile({ saveWithWebDAV: false });
 	webDAV.close();
+
+	// the proof of existence of a multi-page archive saved from the editor: the hash of the file
+	// was sent for a single page only
+	await updateDefaultProfile({ addProof: true });
+	await evalInPage("location.hash = '#sfz/?toc'");
+	await waitFor(() => evalInFrame("document.querySelectorAll(\"a[href$='index.html']\").length == 5 || undefined"), "route set before the reopen with the proof option");
+	await openEditorArchive(savedBase64, "fixture-proof.zip.html");
+	await waitFor(() => evalInPage("location.hash == '#sfz/?toc' || undefined"), "archive reopens with the proof option");
+	await waitFor(() => evalInFrame("document.querySelectorAll(\"a[href$='index.html']\").length == 5 || undefined"), "archive with the proof option lists 5 pages");
+	await evalInPage(PROOF_CAPTURE_SCRIPT);
+	clearDownloadDir();
+	await evalInPage("document.querySelector('.save-page-button').dispatchEvent(new MouseEvent('mouseup'))");
+	const proofFilePath = await waitForDownload("archive with the proof option downloaded");
+	await waitFor(() => evalInPage("window.__proofHash !== undefined || undefined"), "the end of the save is announced");
+	await assertEquals("multi-page archive: the proof is the hash of the saved file", () => evalInPage("window.__proofHash"), createHash("sha256").update(readFileSync(proofFilePath)).digest("hex"));
+	await updateDefaultProfile({ addProof: false });
 
 	await evalInPage("location.hash = '#sfz/pages/3/'");
 	await waitFor(() => evalInFrame("document.querySelector('h1') && document.querySelector('h1').textContent == 'Beta' || undefined"), "route set before deep-link reopen");
