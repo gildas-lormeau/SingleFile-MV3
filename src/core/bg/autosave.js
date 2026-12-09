@@ -196,6 +196,7 @@ async function saveContent(message, tab) {
 		options.posters = message.posters;
 		options.videos = message.videos;
 		options.usedFonts = message.usedFonts;
+		options.usedFontsCharacters = message.usedFontsCharacters;
 		options.shadowRoots = message.shadowRoots;
 		options.referrer = message.referrer;
 		options.updatedResources = message.updatedResources;
