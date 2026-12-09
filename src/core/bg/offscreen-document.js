@@ -31,6 +31,7 @@ const ARCHIVE_MODULE_PATH = "/lib/single-file-archive.js";
 const ZIP_SCRIPT_PATH = "/lib/single-file-zip.min.js";
 const SELF_EXTRACTING_ARCHIVE_MIME_TYPE = "text/html";
 const ARCHIVE_MIME_TYPE = "application/zip";
+const BOM = "\ufeff";
 
 const singlefile = globalThis.singlefile;
 const METHODS = ["processPage", "compressPage", "createPagesArchive", "getBlobURL", "revokeObjectURL", "getImageData", "saveToClipboard"];
@@ -48,6 +49,12 @@ async function onMessage({ method, truncated, finished, requestId, url, data, mi
 			options.visitDate = new Date(options.visitDate);
 		}
 		const result = await singlefile.getPageData(options, { fetch }, null, null);
+		if (options.includeBOM && typeof result.content == "string") {
+			result.content = BOM + result.content;
+			if (result.hash) {
+				result.hash = await singlefile.helper.digest("SHA-256", result.content);
+			}
+		}
 		const blob = new Blob([typeof result.content == "string" ? result.content : new Uint8Array(result.content)], { type: result.mimeType });
 		return {
 			url: URL.createObjectURL(blob),
