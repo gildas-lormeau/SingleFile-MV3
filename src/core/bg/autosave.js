@@ -85,7 +85,10 @@ async function onMessage(message, sender) {
 
 async function onTabUpdated(tabId) {
 	await pendingMessagesRestored;
-	deletePendingMessage(tabId);
+	const pendingMessage = pendingMessages[tabId];
+	if (!pendingMessage || !(pendingMessage.autoSaveBeforeUnload && pendingMessage.autoSaveUnload)) {
+		deletePendingMessage(tabId);
+	}
 }
 
 async function onTabRemoved(tabId) {
