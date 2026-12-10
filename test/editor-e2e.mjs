@@ -122,6 +122,11 @@ const chromeArguments = [
 	"--disable-background-timer-throttling",
 	"--disable-renderer-backgrounding",
 	"--disable-backgrounding-occluded-windows",
+	// without it a desktop Chrome has no touch handler properties: `element.ontouchstart = ...` only
+	// sets a property of the object and the touch events a check sends reach no handler. It cannot
+	// be turned on later through the debugging protocol, the frame of the editor would need it
+	// before its document exists.
+	"--touch-events=enabled",
 	"about:blank"
 ];
 if (process.env.CI) {
@@ -672,6 +677,28 @@ async function run() {
 		"return anchorElement ? anchorElement.id || anchorElement.tagName : '';" +
 		"})()");
 	await assertEquals("a note dropped within 4 px of the left edge of an element is anchored to it", async () => edgeAnchor, "target");
+
+	// A note moved with a finger, and the touch cancelled by the browser (a system gesture, a call):
+	// no touchend follows, and the page stayed under the mask of the move, its text unselectable,
+	// until the next touch. The events are made by a script: the handlers are the ones a real touch
+	// reaches, and nothing but a touch device sends a real touchcancel.
+	const touchCancel = JSON.parse(await evalInFrame("(() => {" +
+		"const touch = (target, type, x, y) => target.dispatchEvent(new TouchEvent(type, { touches: type == 'touchcancel' ? [] : [new Touch({ identifier: 1, target, clientX: x, clientY: y })], bubbles: true, cancelable: true, composed: true }));" +
+		"const getState = () => ({" +
+		"mask: Array.from(document.querySelectorAll('.single-file-mask')).some(maskElement => maskElement.shadowRoot && maskElement.shadowRoot.querySelector('.page-mask-active'))," +
+		"userSelect: document.documentElement.style.getPropertyValue('user-select')," +
+		"moving: Boolean(containerElement.shadowRoot.querySelector('.note-moving')) });" +
+		"const containerElement = Array.from(document.querySelectorAll('single-file-note')).find(element => element.parentElement == document.documentElement);" +
+		"const headerElement = containerElement.shadowRoot.querySelector('header');" +
+		"const headerRect = headerElement.getBoundingClientRect();" +
+		"touch(headerElement, 'touchstart', headerRect.left + 40, headerRect.top + 5);" +
+		"touch(document.documentElement, 'touchmove', headerRect.left + 60, headerRect.top + 25);" +
+		"const during = getState();" +
+		"touch(document.documentElement, 'touchcancel');" +
+		"return JSON.stringify({ during, after: getState() });" +
+		"})()"));
+	await assertEquals("control: a note moved with a finger masks the page", async () => JSON.stringify(touchCancel.during), JSON.stringify({ mask: true, userSelect: "none", moving: true }));
+	await assertEquals("a cancelled touch ends the move of the note", async () => JSON.stringify(touchCancel.after), JSON.stringify({ mask: false, userSelect: "", moving: false }));
 
 	// A page saved with "save the filename template data" carries its template, and the editor
 	// evaluates it again when the page is saved from it. {singlefile-name} and {singlefile-version}
