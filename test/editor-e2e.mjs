@@ -593,6 +593,28 @@ async function run() {
 	const savedPlainContent = readFileSync(savedPlainPath).toString();
 	await assertEquals("plain drop save is a plain page with the dropped content", async () => savedPlainContent.includes("Gamma") && !savedPlainContent.includes("data-sfz") && !savedPlainContent.includes("sfz-pages.json"), true);
 
+	// A saved page is recognized by the comment that starts its html element, and the address it
+	// was saved from is read in the first comment of the whole document. The two differ when a
+	// comment comes before the html element, and the comment of the page can also hold no address.
+	// The editor must display such a page and save it, with the infobar asked for or not.
+	const UNREAD_COMMENT_PAGES = [
+		["leading-comment", "Zeta", "<!-- a comment before the page --><!DOCTYPE html><html><!--\n Page saved with SingleFile \n url: https://example.com/leading\n saved date: Thu Aug 27 2026 00:00:00 GMT+0000\n--><head><meta charset=\"utf-8\"><title>Zeta</title></head><body><h1>Zeta</h1></body></html>"],
+		["short-comment", "Eta", "<!DOCTYPE html><html><!-- Page saved with SingleFile --><head><meta charset=\"utf-8\"><title>Eta</title></head><body><h1>Eta</h1></body></html>"]
+	];
+	for (const [label, heading, pageContent] of UNREAD_COMMENT_PAGES) {
+		await evalInFrame("(() => {" +
+			"const file = new File([" + JSON.stringify(pageContent) + "], \"dropped-" + label + ".html\", { type: \"text/html\" });" +
+			"document.ondrop({ dataTransfer: { files: [file] }, preventDefault: () => { } });" +
+			"})()");
+		await waitFor(() => evalInFrame("(() => { const heading = document.querySelector('h1'); return heading && heading.textContent == '" + heading + "' || undefined; })()"), "dropped page with a " + label + " displayed");
+		clearDownloadDir();
+		// the save request of the editor page, with the option that adds the infobar: the default
+		// profile leaves it out, and the infobar is built from the same comment
+		await evalInPage("document.querySelector('.editor').contentWindow.postMessage(JSON.stringify({ method: 'getContent', includeInfobar: true, updatedResources: {} }), '*')");
+		const savedCommentPagePath = await waitForDownload("dropped page with a " + label + " downloaded");
+		await assertEquals("dropped page with a " + label + " saved with its content", async () => readFileSync(savedCommentPagePath).toString().includes("<h1>" + heading + "</h1>"), true);
+	}
+
 	// A page saved with "save the filename template data" carries its template, and the editor
 	// evaluates it again when the page is saved from it. {singlefile-name} and {singlefile-version}
 	// are not known by the library that evaluates it: the editor page reads them in the manifest and
