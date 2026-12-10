@@ -615,6 +615,64 @@ async function run() {
 		await assertEquals("dropped page with a " + label + " saved with its content", async () => readFileSync(savedCommentPagePath).toString().includes("<h1>" + heading + "</h1>"), true);
 	}
 
+	// A note moved with the mouse, in a page whose target sits in a positioned box that is scrolled.
+	// Three things went wrong there: the note landed away from the pointer by the scroll offset of
+	// the box, a pointer within 4 px of the left edge of the target anchored the note to the page
+	// instead of the target, and a note taken off its anchor stayed inside the box and scrolled
+	// with it.
+	const NOTES_PAGE_CONTENT = "<!DOCTYPE html><html><!--\n Page saved with SingleFile \n url: https://example.com/notes\n saved date: Thu Aug 27 2026 00:00:00 GMT+0000\n--><head><meta charset=\"utf-8\"><title>Theta</title>" +
+		"<style>body{margin:0}#box{position:relative;overflow:auto;height:300px;width:500px;margin:20px 0 0 60px}#inner{height:1500px}#target{margin:500px 0 0 40px;width:300px;height:100px}</style></head>" +
+		"<body><h1>Theta</h1><div id=\"box\"><div id=\"inner\"><p id=\"target\">target</p></div></div></body></html>";
+	await evalInFrame("(() => {" +
+		"const file = new File([" + JSON.stringify(NOTES_PAGE_CONTENT) + "], \"dropped-notes.html\", { type: \"text/html\" });" +
+		"document.ondrop({ dataTransfer: { files: [file] }, preventDefault: () => { } });" +
+		"})()");
+	await waitFor(() => evalInFrame("(() => { const heading = document.querySelector('h1'); return heading && heading.textContent == 'Theta' || undefined; })()"), "page for the notes displayed");
+	await evalInPage("document.querySelector('.add-note-yellow-button').dispatchEvent(new MouseEvent('mouseup'))");
+	await waitFor(() => evalInFrame("Boolean(document.querySelector('single-file-note')) || undefined"), "note added to the page for the notes");
+	const noteDrop = JSON.parse(await evalInFrame("(() => {" +
+		"const mouse = (target, type, x, y) => target.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, cancelable: true, composed: true }));" +
+		"const box = document.querySelector('#box');" +
+		"box.scrollTop = 400;" +
+		"const containerElement = document.querySelector('single-file-note');" +
+		"const noteElement = containerElement.shadowRoot.querySelector('.note');" +
+		"const headerElement = containerElement.shadowRoot.querySelector('header');" +
+		"const headerRect = headerElement.getBoundingClientRect(), noteRect = noteElement.getBoundingClientRect(), targetRect = document.querySelector('#target').getBoundingClientRect();" +
+		"const startX = headerRect.left + 40, startY = headerRect.top + 5, x = targetRect.left + 100, y = targetRect.top + 50;" +
+		"mouse(headerElement, 'mousedown', startX, startY);" +
+		"mouse(document.documentElement, 'mousemove', x, y);" +
+		"mouse(document.documentElement, 'mouseup', x, y);" +
+		"const droppedRect = noteElement.getBoundingClientRect();" +
+		"const anchorElement = document.querySelector('[data-single-file-note-refs]');" +
+		"const result = { offsetX: Math.round(droppedRect.left - (x - (startX - noteRect.left))), offsetY: Math.round(droppedRect.top - (y - (startY - noteRect.top))), anchor: anchorElement && anchorElement.id, parent: containerElement.parentElement.id };" +
+		"containerElement.shadowRoot.querySelector('.note-anchor').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));" +
+		"const unanchoredRect = noteElement.getBoundingClientRect();" +
+		"result.unanchoredParent = containerElement.parentElement.tagName;" +
+		"result.unanchoredMove = Math.round(Math.abs(unanchoredRect.left - droppedRect.left) + Math.abs(unanchoredRect.top - droppedRect.top));" +
+		"box.scrollTop = 450;" +
+		"result.scrollMove = Math.round(Math.abs(noteElement.getBoundingClientRect().top - unanchoredRect.top));" +
+		"return JSON.stringify(result);" +
+		"})()"));
+	await assertEquals("a note dropped on an element of a scrolled box is anchored to it", async () => noteDrop.anchor + " in " + noteDrop.parent, "target in box");
+	// within a pixel: the page lays its boxes out on fractions of a pixel, the box was scrolled by 400
+	await assertEquals("and lands under the pointer", async () => Math.abs(noteDrop.offsetX) <= 1 && Math.abs(noteDrop.offsetY) <= 1, true);
+	await assertEquals("a note taken off its anchor is moved to the root element", async () => noteDrop.unanchoredParent, "HTML");
+	await assertEquals("without moving on the screen", async () => noteDrop.unanchoredMove, 0);
+	await assertEquals("and no longer scrolls with the box", async () => noteDrop.scrollMove, 0);
+	await evalInPage("document.querySelector('.add-note-yellow-button').dispatchEvent(new MouseEvent('mouseup'))");
+	await waitFor(() => evalInFrame("document.querySelectorAll('single-file-note').length == 2 || undefined"), "second note added to the page for the notes");
+	const edgeAnchor = await evalInFrame("(() => {" +
+		"const mouse = (target, type, x, y) => target.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, cancelable: true, composed: true }));" +
+		"const containerElement = Array.from(document.querySelectorAll('single-file-note')).find(element => element.parentElement == document.documentElement && element.shadowRoot.querySelector('.note-anchored'));" +
+		"const headerRect = containerElement.shadowRoot.querySelector('header').getBoundingClientRect(), targetRect = document.querySelector('#target').getBoundingClientRect();" +
+		"mouse(containerElement.shadowRoot.querySelector('header'), 'mousedown', headerRect.left + 40, headerRect.top + 5);" +
+		"mouse(document.documentElement, 'mousemove', targetRect.left + 1, targetRect.top + 50);" +
+		"mouse(document.documentElement, 'mouseup', targetRect.left + 1, targetRect.top + 50);" +
+		"const anchorElement = document.querySelector('[data-single-file-note-refs~=\"' + containerElement.dataset.noteId + '\"]');" +
+		"return anchorElement ? anchorElement.id || anchorElement.tagName : '';" +
+		"})()");
+	await assertEquals("a note dropped within 4 px of the left edge of an element is anchored to it", async () => edgeAnchor, "target");
+
 	// A page saved with "save the filename template data" carries its template, and the editor
 	// evaluates it again when the page is saved from it. {singlefile-name} and {singlefile-version}
 	// are not known by the library that evaluates it: the editor page reads them in the manifest and
