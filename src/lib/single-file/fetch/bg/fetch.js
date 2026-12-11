@@ -57,6 +57,7 @@ async function sendResponse(tabId, requestId, response) {
 			requestId,
 			headers: response.headers,
 			status: response.status,
+			url: response.url,
 			error: response.error
 		};
 		message.truncated = response.array.length > MAX_CONTENT_SIZE;
@@ -84,7 +85,8 @@ async function fetchResource(url, { referrer, ...fetchOptions } = {}) {
 			return {
 				array,
 				headers,
-				status
+				status,
+				url: response.url
 			};
 		} finally {
 			await disableReferrerOnError(requestId);
@@ -97,7 +99,8 @@ async function fetchResource(url, { referrer, ...fetchOptions } = {}) {
 	return {
 		array,
 		headers,
-		status
+		status,
+		url: response.url
 	};
 }
 

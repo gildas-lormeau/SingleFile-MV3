@@ -178,6 +178,7 @@ function fetch(url, options = {}) {
 			if (xhrRequest.readyState == XMLHttpRequest.DONE) {
 				resolve({
 					status: xhrRequest.status,
+					url: xhrRequest.responseURL,
 					headers: {
 						get: name => xhrRequest.getResponseHeader(name)
 					},
