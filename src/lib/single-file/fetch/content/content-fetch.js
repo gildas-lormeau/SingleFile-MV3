@@ -31,6 +31,8 @@ const ERR_HOST_FETCH = "Host fetch error (SingleFile)";
 const USE_HOST_FETCH = Boolean(window.wrappedJSObject);
 const HTTP_PROTOCOLS = ["http:", "https:"];
 const DOWNGRADE_EMPTY_POLICIES = ["no-referrer-when-downgrade", "strict-origin", "strict-origin-when-cross-origin"];
+const NO_REFERRER_POLICY = "no-referrer";
+const REFUSED_STATUSES = [401, 403, 404];
 const REFERRER_POLICIES = ["no-referrer", "no-referrer-when-downgrade", "origin", "origin-when-cross-origin", "same-origin", "strict-origin", "strict-origin-when-cross-origin", "unsafe-url"];
 
 const fetch = window.fetch.bind(window);
@@ -38,7 +40,7 @@ const fetch = window.fetch.bind(window);
 let requestId = 0, pendingResponses = new Map(), hostFetchSupported;
 
 browser.runtime.onMessage.addListener(message => {
-	if (message.method == "singlefile.fetchFrame" && window.frameId && window.frameId == message.frameId) {
+	if (message.method == "singlefile.fetchFrame" && globalThis.frameId && globalThis.frameId == message.frameId) {
 		return onFetchFrame(message);
 	}
 	if (message.method == "singlefile.fetchResponse") {
@@ -137,42 +139,58 @@ export {
 	frameFetch
 };
 
-async function fetchResource(url, options = {}, useHostFetch = true) {
+async function fetchResource(url, options = {}) {
+	const fetchOptions = {
+		cache: options.cache || "force-cache",
+		headers: options.headers,
+		referrerPolicy: isStylesheetReferrerEmpty(url, options) ? NO_REFERRER_POLICY : options.referrerPolicy || undefined
+	};
+	const useHostFetch = !options.referrer || USE_HOST_FETCH;
+	let refusedResponse;
 	try {
-		const fetchOptions = {
-			cache: options.cache || "force-cache",
-			headers: options.headers,
-			referrerPolicy: isStylesheetReferrerEmpty(url, options) ? "no-referrer" : options.referrerPolicy || "strict-origin-when-cross-origin"
-		};
-		let response;
+		let response = await documentFetch(url, fetchOptions, useHostFetch);
+		if (REFUSED_STATUSES.includes(response.status) && fetchOptions.referrerPolicy != NO_REFERRER_POLICY) {
+			refusedResponse = response;
+			response = await documentFetch(url, { ...fetchOptions, referrerPolicy: NO_REFERRER_POLICY }, useHostFetch);
+		}
+		if (REFUSED_STATUSES.includes(response.status)) {
+			refusedResponse = response;
+		} else {
+			return response;
+		}
+		// eslint-disable-next-line no-unused-vars
+	} catch (error) {
+		// ignored
+	}
+	try {
+		return await backgroundFetch(url, options);
+	} catch (error) {
+		if (refusedResponse) {
+			return refusedResponse;
+		} else {
+			throw error;
+		}
+	}
+}
+
+async function documentFetch(url, fetchOptions, useHostFetch) {
+	if (useHostFetch) {
 		try {
-			if ((options.referrer && !USE_HOST_FETCH) || !useHostFetch) {
-				response = await fetch(url, fetchOptions);
-			} else {
-				response = await hostFetch(url, fetchOptions);
-			}
-			if (response.status == 401 || response.status == 403 || response.status == 404) {
-				if (fetchOptions.referrerPolicy != "no-referrer" && !options.referrer) {
-					response = await fetchResource(url, { ...fetchOptions, referrerPolicy: "no-referrer" }, useHostFetch);
-				}
-			}
+			return await hostFetch(url, fetchOptions);
 		} catch (error) {
-			if (error && error.message == ERR_HOST_FETCH) {
-				response = await fetchResource(url, { ...fetchOptions }, false);
-			} else if (fetchOptions.referrerPolicy != "no-referrer" && !options.referrer) {
-				response = await fetchResource(url, { ...fetchOptions, referrerPolicy: "no-referrer" }, useHostFetch);
-			} else {
+			if (!error || error.message != ERR_HOST_FETCH) {
 				throw error;
 			}
 		}
-		return response;
-		// eslint-disable-next-line no-unused-vars
-	} catch (error) {
-		requestId++;
-		const promise = new Promise((resolve, reject) => pendingResponses.set(requestId, { resolve, reject }));
-		await sendMessage({ method: "singlefile.fetch", url, requestId, referrer: options.referrer, headers: options.headers, cache: options.cache });
-		return promise;
 	}
+	return fetch(url, fetchOptions);
+}
+
+async function backgroundFetch(url, options) {
+	requestId++;
+	const promise = new Promise((resolve, reject) => pendingResponses.set(requestId, { resolve, reject }));
+	await sendMessage({ method: "singlefile.fetch", url, requestId, referrer: options.referrer, headers: options.headers, cache: options.cache });
+	return promise;
 }
 
 async function frameFetch(url, options) {

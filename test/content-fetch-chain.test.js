@@ -1,0 +1,149 @@
+/* global EventTarget, CustomEvent, Response, queueMicrotask */
+
+import test from "node:test";
+import assert from "node:assert/strict";
+
+// The order of the attempts made for one resource, and what ends it. Each rule below was measured
+// on 2026-12-12 with a local server recording the requests of real saves in Firefox and Chromium
+// (60 resources under 20 server conditions): the rule states what the measure showed was lost or
+// wasted before.
+
+// a resource without a policy of its own is fetched without one, which leaves the choice to the document
+const DOCUMENT_POLICY = "undefined";
+const calls = [];
+let hostAnswer, contentAnswer, backgroundAnswer, messageListeners = [];
+
+// the page side of the host fetch: the hook answers the two events of the content script
+const document = new EventTarget();
+document.addEventListener("single-file-request-fetch-supported", () => document.dispatchEvent(new CustomEvent("single-file-response-fetch-supported")));
+document.addEventListener("single-file-request-fetch", event => {
+	const { url, options } = JSON.parse(event.detail);
+	calls.push("page:" + options.referrerPolicy);
+	const answer = hostAnswer(options);
+	const detail = answer.error ? { url, error: answer.error } : { url, response: new ArrayBuffer(1), status: answer.status, headers: [], responseURL: url };
+	document.dispatchEvent(new CustomEvent("single-file-response-fetch", { detail }));
+});
+globalThis.document = document;
+globalThis.browser = {
+	runtime: {
+		onMessage: { addListener: listener => messageListeners.push(listener) },
+		// the background answers a fetch with a separate message carrying the response
+		sendMessage: async message => {
+			calls.push("background");
+			const answer = backgroundAnswer();
+			queueMicrotask(() => messageListeners.forEach(listener => listener({
+				method: "singlefile.fetchResponse", requestId: message.requestId, status: answer.status, error: answer.error, array: [1], headers: [], url: message.url
+			})));
+			return {};
+		}
+	}
+};
+
+// content-fetch.js reads window.wrappedJSObject once, when it is loaded: it exists in Firefox only,
+// and decides whether a save with the Referer option fetches from the page or from the content script
+async function load(browserName) {
+	globalThis.window = {
+		wrappedJSObject: browserName == "firefox" ? {} : undefined,
+		fetch: async (url, options) => {
+			calls.push("content:" + options.referrerPolicy);
+			const answer = contentAnswer(options);
+			if (answer.error) {
+				throw new TypeError(answer.error);
+			}
+			return new Response("x", { status: answer.status });
+		}
+	};
+	messageListeners = [];
+	return import("../src/lib/single-file/fetch/content/content-fetch.js?" + browserName + Math.random());
+}
+
+function reset() {
+	calls.length = 0;
+	hostAnswer = contentAnswer = backgroundAnswer = () => ({ status: 200 });
+}
+
+const URL_TEST = "https://cdn.example.com/image.png";
+
+test("an attempt that throws is not repeated without a referrer", async () => {
+	// A response without CORS header, a blocked request and a failing service worker all throw, and
+	// none of them depends on the Referer: the repeat saved nothing in any measured case, and on a
+	// page whose service worker took 106 s to fail it cost 106 s more.
+	const { fetch } = await load("firefox");
+	reset();
+	hostAnswer = () => ({ error: "NetworkError" });
+	const response = await fetch(URL_TEST, {});
+	assert.deepEqual(calls, ["page:" + DOCUMENT_POLICY, "background"]);
+	assert.equal(response.status, 200);
+});
+
+test("a refusal is tried again without a referrer", async () => {
+	// the one case this retry is for: a host that refuses any Referer
+	const { fetch } = await load("firefox");
+	reset();
+	hostAnswer = options => ({ status: options.referrerPolicy == "no-referrer" ? 200 : 403 });
+	const response = await fetch(URL_TEST, {});
+	assert.deepEqual(calls, ["page:" + DOCUMENT_POLICY, "page:no-referrer"]);
+	assert.equal(response.status, 200);
+});
+
+test("a refusal that stands goes to the background", async () => {
+	// The page never sends the cookies of another origin and the background does. A resource behind
+	// a cookie whose host sends CORS headers answered a readable 403 twice and was lost, because a
+	// response with a status used to end the attempts.
+	for (const status of [401, 403, 404]) {
+		const { fetch } = await load("firefox");
+		reset();
+		hostAnswer = () => ({ status });
+		const response = await fetch(URL_TEST, {});
+		assert.deepEqual(calls, ["page:" + DOCUMENT_POLICY, "page:no-referrer", "background"], "status " + status);
+		assert.equal(response.status, 200);
+	}
+});
+
+test("the refusal is the answer when the background fails too", async () => {
+	const { fetch } = await load("firefox");
+	reset();
+	hostAnswer = () => ({ status: 404 });
+	backgroundAnswer = () => ({ error: "Empty response" });
+	const response = await fetch(URL_TEST, {});
+	assert.equal(response.status, 404);
+});
+
+test("the referrer option keeps the retry without a referrer", async () => {
+	// With the option on the retry was skipped, and a host refusing any Referer was lost in images,
+	// stylesheets, fonts and frames while the same save with the option off kept it.
+	for (const [browserName, origin] of [["firefox", "page"], ["chromium", "content"]]) {
+		const { fetch } = await load(browserName);
+		reset();
+		hostAnswer = contentAnswer = options => ({ status: options.referrerPolicy == "no-referrer" ? 200 : 403 });
+		const response = await fetch(URL_TEST, { referrer: "https://example.com/" });
+		assert.deepEqual(calls, [origin + ":" + DOCUMENT_POLICY, origin + ":no-referrer"], browserName);
+		assert.equal(response.status, 200);
+	}
+});
+
+test("a success is a single request", async () => {
+	const { fetch } = await load("chromium");
+	reset();
+	const response = await fetch(URL_TEST, {});
+	assert.deepEqual(calls, ["page:" + DOCUMENT_POLICY]);
+	assert.equal(response.status, 200);
+});
+
+test("a frame answers the fetch addressed to it", async () => {
+	// The frame tree script stores the id on globalThis. In a Firefox content script `window` is
+	// another object, the wrapper of the page's window, so a test on window.frameId never matched
+	// and no resource was ever fetched from inside a frame there.
+	await load("firefox");
+	reset();
+	globalThis.frameId = "0.1";
+	try {
+		const [listener] = messageListeners;
+		const response = await listener({ method: "singlefile.fetchFrame", frameId: "0.1", url: URL_TEST });
+		assert.equal(response.status, 200);
+		assert.deepEqual(calls, ["content:strict-origin-when-cross-origin"]);
+		assert.equal(listener({ method: "singlefile.fetchFrame", frameId: "0.2", url: URL_TEST }), undefined);
+	} finally {
+		delete globalThis.frameId;
+	}
+});
