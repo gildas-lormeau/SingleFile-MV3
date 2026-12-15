@@ -30,7 +30,7 @@ import * as business from "./business.js";
 import * as editor from "./editor.js";
 import { launchWebAuthFlow, extractAuthCode, sendMessage } from "./tabs-util.js";
 import * as ui from "./../../ui/bg/index.js";
-import * as woleet from "./../../lib/woleet/woleet.js";
+import * as proof from "./proof.js";
 import { GDrive } from "./../../lib/gdrive/gdrive.js";
 import { Dropbox } from "./../../lib/dropbox/dropbox.js";
 import { WebDAV } from "./../../lib/webdav/webdav.js";
@@ -111,7 +111,7 @@ async function onMessage(message, sender) {
 	if (message.method.endsWith(".end")) {
 		if (message.hash) {
 			try {
-				await woleet.anchor(message.hash, message.woleetKey);
+				await proof.add(message.hash, message);
 			} catch (error) {
 				ui.onError(sender.tab.id, error.message, error.link, error.stack);
 			}
@@ -316,6 +316,9 @@ async function downloadContent(blob, message, tab) {
 				const viewerBlobURL = await offscreen.getBlobURL(Array.from(new Uint8Array(await blob.arrayBuffer())), message.mimeType);
 				await openViewerTab(tab, viewerBlobURL);
 			}
+		}
+		if (message.hash && proof.isSavedWithPage(message) && !message.openEditor && !skipped) {
+			await proof.add(message.hash, Object.assign({ incognito: tab.incognito }, message), response);
 		}
 	} catch (error) {
 		if (!error.message || error.message != "upload_cancelled") {
@@ -572,7 +575,7 @@ async function saveCompressedContent(message, tab, mimeType, compress) {
 			}
 		}
 		if (hash && !skipped && !downloadCancelled) {
-			await woleet.anchor(hash, message.woleetKey);
+			await proof.add(hash, Object.assign({ incognito: tab.incognito }, message), response);
 		}
 	} catch (error) {
 		if (!error.message || error.message != "upload_cancelled") {
@@ -811,7 +814,7 @@ async function downloadPage(pageData, options) {
 			}
 			url = "file:///" + encodeSharpCharacter(url);
 		}
-		return { url };
+		return { url, downloadedFilename: downloadData.filename, requestedFilename: downloadData.requestedFilename };
 	}
 	if (downloadData.cancelled) {
 		await business.cancelTask(pageData.taskId);

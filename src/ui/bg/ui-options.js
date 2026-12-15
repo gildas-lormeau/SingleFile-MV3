@@ -41,6 +41,8 @@ const HELP_ICON_URL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAY
 const HELP_PAGE_PATH_PREFIX = "/src/ui/pages/help";
 const HELP_PAGE_PATH_DEFAULT = "/src/ui/pages/help.html";
 const HELP_PAGE_LANGUAGES = ["zh_CN"];
+const DEFAULT_ADD_PROOF_CONFIRM_MESSAGE = "optionsAddProofConfirm";
+const ADD_PROOF_CONFIRM_MESSAGES = { opentimestamps: "optionsAddProofOpenTimestampsConfirm" };
 const SHARE_API_SUPPORTED = navigator.canShare && navigator.canShare({ files: [new File([new Blob([""], { type: "text/html" })], "test.html")] });
 let DEFAULT_PROFILE_NAME,
 	DISABLED_PROFILE_NAME,
@@ -86,6 +88,7 @@ const saveToClipboardLabel = document.getElementById("saveToClipboardLabel");
 const saveToFilesystemLabel = document.getElementById("saveToFilesystemLabel");
 const sharePageLabel = document.getElementById("sharePageLabel");
 const addProofLabel = document.getElementById("addProofLabel");
+const proofMethodLabel = document.getElementById("proofMethodLabel");
 const woleetKeyLabel = document.getElementById("woleetKeyLabel");
 const saveToGDriveLabel = document.getElementById("saveToGDriveLabel");
 const saveToDropboxLabel = document.getElementById("saveToDropboxLabel");
@@ -287,6 +290,7 @@ const insertMetaCSPInput = document.getElementById("insertMetaCSPInput");
 const insertCanonicalLinkInput = document.getElementById("insertCanonicalLinkInput");
 const saveToClipboardInput = document.getElementById("saveToClipboardInput");
 const addProofInput = document.getElementById("addProofInput");
+const proofMethodInput = document.getElementById("proofMethodInput");
 const woleetKeyInput = document.getElementById("woleetKeyInput");
 const saveToGDriveInput = document.getElementById("saveToGDriveInput");
 const saveToDropboxInput = document.getElementById("saveToDropboxInput");
@@ -470,6 +474,7 @@ browser.runtime.onMessage.addListener(message => {
 });
 let pendingSave = Promise.resolve();
 let autoSaveProfileChanged;
+let proofMethod;
 ruleProfileInput.onchange = () => {
 	if (!autoSaveProfileChanged && ruleProfileInput.value != CURRENT_PROFILE_NAME) {
 		ruleAutoSaveProfileInput.value = ruleProfileInput.value;
@@ -684,13 +689,20 @@ saveToDropboxInput.addEventListener("click", onClickSaveToDropbox, false);
 addProofInput.addEventListener("click", async event => {
 	if (addProofInput.checked) {
 		addProofInput.checked = false;
-		if (await confirm(browser.i18n.getMessage("optionsAddProofConfirm"), event.clientY - 100)) {
+		if (await confirm(getAddProofConfirmMessage(), event.clientY - 100)) {
 			addProofInput.checked = true;
 			woleetKeyInput.disabled = false;
 		}
 		await update();
 	}
 });
+proofMethodInput.addEventListener("change", async () => {
+	if (addProofInput.checked && !(await confirm(getAddProofConfirmMessage(), proofMethodInput.getBoundingClientRect().top - 100))) {
+		proofMethodInput.value = proofMethod;
+	}
+	proofMethod = proofMethodInput.value;
+	await update();
+}, false);
 externalCaptureAllowedIdsInput.addEventListener("change", updateExternalCapturePermissions, false);
 externalCaptureDeniedIdsInput.addEventListener("change", updateExternalCapturePermissions, false);
 externalCaptureApproveButton.addEventListener("click", () => respondExternalCaptureRequest(true), false);
@@ -792,6 +804,7 @@ document.body.onchange = async event => {
 		target != ruleEditAutoSaveProfileInput &&
 		target != showAutoSaveProfileInput &&
 		target != saveCreatedBookmarksInput &&
+		target != proofMethodInput &&
 		target != externalCaptureAllowedIdsInput &&
 		target != externalCaptureDeniedIdsInput) {
 		if (target != profileNamesInput && target != showAllProfilesInput) {
@@ -847,6 +860,7 @@ saveToClipboardLabel.textContent = browser.i18n.getMessage("optionSaveToClipboar
 saveToFilesystemLabel.textContent = browser.i18n.getMessage("optionSaveToFilesystem");
 sharePageLabel.textContent = browser.i18n.getMessage("optionSharePage");
 addProofLabel.textContent = browser.i18n.getMessage("optionAddProof");
+proofMethodLabel.textContent = browser.i18n.getMessage("optionProofMethod");
 woleetKeyLabel.textContent = browser.i18n.getMessage("optionWoleetKey");
 saveToGDriveLabel.textContent = browser.i18n.getMessage("optionSaveToGDrive");
 saveToDropboxLabel.textContent = browser.i18n.getMessage("optionSaveToDropbox");
@@ -1221,6 +1235,7 @@ async function refresh(profileName) {
 	saveToClipboardInput.checked = profileOptions.saveToClipboard && !profileOptions.compressContent;
 	saveToClipboardInput.disabled = profileOptions.compressContent;
 	addProofInput.checked = profileOptions.addProof;
+	proofMethodInput.value = proofMethod = profileOptions.proofMethod;
 	woleetKeyInput.value = profileOptions.woleetKey;
 	woleetKeyInput.disabled = !profileOptions.addProof;
 	saveToGDriveInput.checked = profileOptions.saveToGDrive;
@@ -1501,6 +1516,7 @@ async function update() {
 			insertCanonicalLink: insertCanonicalLinkInput.checked,
 			saveToClipboard: saveToClipboardInput.checked,
 			addProof: addProofInput.checked,
+			proofMethod: proofMethodInput.value,
 			woleetKey: woleetKeyInput.value,
 			saveToGDrive: saveToGDriveInput.checked,
 			saveToDropbox: saveToDropboxInput.checked,
@@ -1933,6 +1949,10 @@ async function enableExternalSave(input) {
 		await update();
 		await refresh();
 	}
+}
+
+function getAddProofConfirmMessage() {
+	return browser.i18n.getMessage(ADD_PROOF_CONFIRM_MESSAGES[proofMethodInput.value] || DEFAULT_ADD_PROOF_CONFIRM_MESSAGE);
 }
 
 async function confirm(message, positionY) {

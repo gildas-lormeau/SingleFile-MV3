@@ -29,7 +29,7 @@ import * as companion from "./companion.js";
 import * as downloads from "./downloads.js";
 import * as tabsData from "./tabs-data.js";
 import * as ui from "./../../ui/bg/index.js";
-import * as woleet from "./../../lib/woleet/woleet.js";
+import * as proof from "./proof.js";
 import { autoSaveIsEnabled } from "./autosave-util.js";
 import * as offscreen from "./offscreen.js";
 import * as autosaveStore from "./autosave-store.js";
@@ -217,7 +217,7 @@ async function saveContent(message, tab) {
 				await companion.externalSave(options);
 			} else {
 				pageData = await offscreen.processPage(options);
-				let skipped;
+				let skipped, pageDownload;
 				if (!options.saveToGDrive && !options.saveWithWebDAV && !options.saveWithMCP && !options.saveToGitHub && !options.saveToDropbox && !options.saveWithCompanion && !options.saveToRestFormApi && !options.saveToS3) {
 					const testSkip = await downloads.testSkipSave(pageData.filename, options);
 					skipped = testSkip.skipped;
@@ -286,7 +286,7 @@ async function saveContent(message, tab) {
 							{ filenameConflictAction: options.filenameConflictAction }
 						);
 					} else {
-						await downloads.downloadPage(pageData, options);
+						pageDownload = await downloads.downloadPage(pageData, options);
 					}
 					if (options.openSavedPage) {
 						const createTabProperties = { active: true, url: "/src/ui/pages/viewer.html?compressed=true&blobURI=" + pageData.url, windowId: tab.windowId };
@@ -301,7 +301,7 @@ async function saveContent(message, tab) {
 						browser.tabs.create(createTabProperties);
 					}
 					if (pageData.hash) {
-						await woleet.anchor(pageData.hash, options.woleetKey);
+						await proof.add(pageData.hash, options, pageDownload);
 					}
 				}
 			}
