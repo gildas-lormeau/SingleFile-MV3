@@ -28,6 +28,7 @@ import * as woleet from "./../../lib/woleet/woleet.js";
 import * as offscreen from "./offscreen.js";
 import * as proofsStore from "./proofs-store.js";
 import { download } from "./download-util.js";
+import * as ui from "./../../ui/bg/index.js";
 
 const METHOD_OPENTIMESTAMPS = "opentimestamps";
 const PROOF_MIME_TYPE = "application/octet-stream";
@@ -56,10 +57,14 @@ async function onMessage(message) {
 	}
 	if (message.method.endsWith(".remove")) {
 		await proofsStore.remove(message.id);
+		if (!(await proofsStore.count())) {
+			await ui.refreshMenus();
+		}
 		return {};
 	}
 	if (message.method.endsWith(".clear")) {
 		await proofsStore.clear();
+		await ui.refreshMenus();
 		return {};
 	}
 	if (message.method.endsWith(".upgrade")) {
@@ -93,6 +98,9 @@ async function add(hash, options, pageDownload) {
 				complete: false,
 				calendarUrls: proofOptions.calendarUrls
 			});
+			if ((await proofsStore.count()) == 1) {
+				await ui.refreshMenus();
+			}
 		}
 		if (downloadedFilename) {
 			await downloadProof(proof, options, pageDownload);
