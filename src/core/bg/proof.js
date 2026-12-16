@@ -38,6 +38,7 @@ const HEX_BYTE_REGEXP = /[\da-f]{2}/gi;
 const HEX_RADIX = 16;
 const REQUESTED_PATH_SEPARATOR = "/";
 const ATTESTATION_TYPE_BITCOIN = "bitcoin";
+const MIN_AGE_AUTOMATIC_UPGRADE = 60 * 60 * 1000;
 
 export {
 	onMessage,
@@ -62,7 +63,7 @@ async function onMessage(message) {
 		return {};
 	}
 	if (message.method.endsWith(".upgrade")) {
-		return upgrade();
+		return upgrade(message.all);
 	}
 }
 
@@ -101,10 +102,11 @@ async function add(hash, options, pageDownload) {
 	}
 }
 
-async function upgrade() {
+async function upgrade(all) {
 	const failures = new Set();
+	const maxDate = all ? Infinity : Date.now() - MIN_AGE_AUTOMATIC_UPGRADE;
 	for (const storedProof of await proofsStore.getProofs()) {
-		if (!storedProof.complete) {
+		if (!storedProof.complete && storedProof.date <= maxDate) {
 			try {
 				const { proof, changed, complete, attestations, failures: proofFailures } = await upgradeProof(storedProof.proof, {
 					calendarWhitelist: DEFAULT_CALENDAR_WHITELIST.concat(storedProof.calendarUrls || []),
