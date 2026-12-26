@@ -50,9 +50,12 @@ const PLAIN_PAGE_CONTENT = "<!DOCTYPE html><html><!--\n Page saved with SingleFi
 const NESTING_PAGE_CONTENT = "<!DOCTYPE html><html><!--\n Page saved with SingleFile \n url: https://example.com/nesting\n saved date: Thu Sep 24 2026 00:00:00 GMT+0000\n--><head><meta charset=\"utf-8\"><title>Nesting page</title></head><body>" +
 	"<form id=bouter>" + getNestingMarkers("1.1.1", "binner", "body inner") + "</form>" +
 	"<div id=host><template shadowrootmode=open><form id=souter>" + getNestingMarkers("s0.1.1", "sinner", "shadow inner") + "</form><p id=clean>clean <b>bold</b></p></template></div></body></html>";
+const VIEWER_PAGE_CONTENT = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Viewer page</title></head><body><h1>Delta</h1>" +
+	"<script>document.documentElement.dataset.scriptRan = \"inline\"</script><img src=\"data:,\" onerror=\"document.documentElement.dataset.scriptRan = 'handler'\"></body></html>";
 const CHROME_PATH = findChrome();
 const DEBUG_PORT = Number(process.env.SF_E2E_PORT) || 19000 + (process.pid % 2000);
 const EDITOR_PAGE_PATH = "/src/ui/pages/editor.html";
+const VIEWER_PAGE_PATH = "/src/ui/pages/viewer.html";
 const SENDER_PAGE_PATH = "/src/ui/pages/pendings.html";
 
 options.apiUrl = "http://127.0.0.1:" + DEBUG_PORT;
@@ -243,6 +246,12 @@ async function run() {
 		return result.value;
 	}, "sender page ready");
 	const fixtureBase64 = readFileSync(FIXTURE_PATH).toString("base64");
+	// the viewer opens the saved page when "open saved pages in a new tab" is on. It called `browser`
+	// without loading its polyfill, and the tab stayed blank in the versions of Chrome that do not
+	// define `browser` themselves, such as the pinned one. The page is displayed at the origin of the
+	// extension, so its scripts must not run
+	await verifyViewer("archive", readFileSync(SINGLE_PAGE_FIXTURE_PATH).toString("base64"), true, "Alpha");
+	await verifyViewer("page", Buffer.from(VIEWER_PAGE_CONTENT).toString("base64"), false, "Delta");
 
 	async function openEditorArchive(base64Content, filename, compressContent = true) {
 		for (let attempt = 0; attempt < 3; attempt++) {
@@ -934,6 +943,17 @@ async function run() {
 		await assertEquals("saved TOC present", async () => Boolean(await getText(savedEntries, "sfz-toc.html")), true);
 		await savedReader.close();
 		await originalReader.close();
+	}
+
+	async function verifyViewer(label, base64Content, compressed, expectedText) {
+		const blobURI = await evalInPage("URL.createObjectURL(new Blob([Uint8Array.from(atob(" + JSON.stringify(base64Content) + "), character => character.charCodeAt(0))], { type: \"text/html\" }))");
+		const { targetId: viewerTargetId } = await cdp.Target.createTarget({ url: baseURL + VIEWER_PAGE_PATH + "?" + (compressed ? "compressed&" : "") + "blobURI=" + blobURI });
+		const { sessionId: viewerSessionId } = await cdp.Target.attachToTarget({ targetId: viewerTargetId, flatten: true });
+		const evalInViewer = async expression => (await cdp.Runtime.evaluate({ expression }, viewerSessionId)).result.value;
+		await poll(() => evalInViewer("document.body && document.body.innerText.includes(" + JSON.stringify(expectedText) + ")"), 10000);
+		await assertEquals("viewer displays the " + label, () => evalInViewer("document.body.innerText.includes(" + JSON.stringify(expectedText) + ")"), true);
+		await assertEquals("viewer runs no script of the " + label, () => evalInViewer("document.documentElement.dataset.scriptRan || \"\""), "");
+		await cdp.Target.closeTarget({ targetId: viewerTargetId });
 	}
 
 	async function evalInPage(expression, awaitPromise = false) {
