@@ -951,7 +951,7 @@ async function run() {
 		const { targetId: viewerTargetId } = await cdp.Target.createTarget({ url: baseURL + VIEWER_PAGE_PATH + "?" + (compressed ? "compressed&" : "") + "blobURI=" + blobURI });
 		const { sessionId: viewerSessionId } = await cdp.Target.attachToTarget({ targetId: viewerTargetId, flatten: true });
 		const evalInViewer = async expression => (await cdp.Runtime.evaluate({ expression }, viewerSessionId)).result.value;
-		await poll(() => evalInViewer("document.body && document.body.innerText.includes(" + JSON.stringify(expectedText) + ")"), 10000);
+		await poll(() => evalInViewer("Boolean(document.body) && document.body.innerText.includes(" + JSON.stringify(expectedText) + ")"), 10000);
 		await assertEquals("viewer displays the " + label, () => evalInViewer("document.body.innerText.includes(" + JSON.stringify(expectedText) + ")"), true);
 		await assertEquals("viewer runs no script of the " + label, () => evalInViewer("document.documentElement.dataset.scriptRan || \"\""), "");
 		await cdp.Target.closeTarget({ targetId: viewerTargetId });
