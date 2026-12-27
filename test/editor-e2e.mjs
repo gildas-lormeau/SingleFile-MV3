@@ -845,7 +845,8 @@ async function run() {
 	// Without the password of the frame, the editor asks for it in its own dialog, where the field
 	// is masked, and it asks once although every entry is encrypted. The message below is the one
 	// the frame sends when another archive replaces the protected one: it makes the editor forget.
-	await evalInPage("window.postMessage(JSON.stringify({ method: \"onPassword\" }), \"*\")");
+	// It comes from the frame, the editor listens to no other window.
+	await evalInFrame("window.parent.postMessage(JSON.stringify({ method: \"onPassword\" }), \"*\")");
 	clearDownloadDir();
 	await evalInPage("document.querySelector('.save-page-button').dispatchEvent(new MouseEvent('mouseup'))");
 	await waitFor(() => evalInPage("document.querySelector('.password-dialog').open || undefined"), "the editor asks for the password in its dialog");

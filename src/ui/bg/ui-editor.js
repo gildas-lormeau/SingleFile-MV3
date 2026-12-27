@@ -341,6 +341,9 @@ let updatedResources = {};
 
 addEventListener("resize", viewportSizeChange);
 addEventListener("message", async event => {
+	if (event.source != editorElement.contentWindow) {
+		return;
+	}
 	const message = JSON.parse(event.data);
 	if (message.method == "setContent") {
 		tabData.options.openEditor = false;
