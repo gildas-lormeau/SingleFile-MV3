@@ -48,8 +48,7 @@ const HTTP_STATUS_MESSAGE = "HTTP status ";
 
 export {
 	onMessage,
-	add,
-	isSavedWithPage
+	add
 };
 
 async function onMessage(message) {

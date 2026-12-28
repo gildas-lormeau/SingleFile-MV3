@@ -317,7 +317,7 @@ async function downloadContent(blob, message, tab) {
 				await openViewerTab(tab, viewerBlobURL);
 			}
 		}
-		if (message.hash && proof.isSavedWithPage(message) && !message.openEditor && !skipped) {
+		if (message.hash && !message.openEditor && !skipped) {
 			await proof.add(message.hash, Object.assign({ incognito: tab.incognito }, message), response);
 		}
 	} catch (error) {
