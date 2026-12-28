@@ -32,15 +32,16 @@ const FILENAME_CAPTURE_SCRIPT = "(() => {" +
 	"}" +
 	"window.__savedFilename = undefined;" +
 	"})()";
-// Records the hash the editor sends for the proof of existence when a save ends, and takes it out
-// of the message: the background would post it to the proof service, which a test must not call.
+// Records the hash the editor sends for the proof of existence, with the file or when the save ends,
+// and takes it out of the message: the background would post it to the proof service, which a test
+// must not call.
 const PROOF_CAPTURE_SCRIPT = "(() => {" +
 	"const sendMessage = chrome.runtime.sendMessage.bind(chrome.runtime);" +
 	"window.__proofHash = undefined;" +
 	"chrome.runtime.sendMessage = (...args) => {" +
 	"const message = args[0];" +
-	"if (message && message.method == \"downloads.end\") {" +
-	"window.__proofHash = message.hash || \"\";" +
+	"if (message && (message.method == \"downloads.download\" || message.method == \"downloads.end\")) {" +
+	"window.__proofHash = window.__proofHash || message.hash || \"\";" +
 	"args[0] = { ...message, hash: null };" +
 	"}" +
 	"return sendMessage(...args);" +
