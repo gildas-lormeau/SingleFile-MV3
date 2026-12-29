@@ -94,7 +94,12 @@ export {
 
 async function onMessage(message, sender) {
 	if (message.method.endsWith(".download")) {
-		return downloadTabPage(message, sender.tab);
+		business.onDownloadStart(sender.tab.id);
+		try {
+			return await downloadTabPage(message, sender.tab);
+		} finally {
+			business.onDownloadEnd(sender.tab.id);
+		}
 	}
 	if (message.method.endsWith(".disableGDrive")) {
 		const authInfo = await config.getAuthInfo();
@@ -144,6 +149,10 @@ async function onMessage(message, sender) {
 	}
 	if (message.method.endsWith(".continue")) {
 		await business.continueTask(message.taskId);
+		return {};
+	}
+	if (message.method.endsWith(".pageLeft")) {
+		business.onPageLeft(message.taskId);
 		return {};
 	}
 	if (message.method.endsWith(".resourcesPending")) {
