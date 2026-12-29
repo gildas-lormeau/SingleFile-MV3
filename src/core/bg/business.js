@@ -676,6 +676,9 @@ async function runTask(taskInfo) {
 			} catch (error) {
 				// ignored
 			}
+			if (!scriptsInjected) {
+				ui.onForbiddenDomain(taskInfo.tab);
+			}
 		} catch (tabId) {
 			taskInfo.tab.id = tabId;
 		}
