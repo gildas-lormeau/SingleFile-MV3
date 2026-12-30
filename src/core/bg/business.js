@@ -681,6 +681,9 @@ async function runTask(taskInfo) {
 				};
 			});
 			endWait(taskInfo);
+			if (taskInfo.cancelled) {
+				return;
+			}
 			taskInfo.tab.id = taskInfo.options.tabId = tab.id;
 			taskInfo.tab.index = taskInfo.options.tabIndex = tab.index;
 			ui.onStart(taskInfo.tab.id, INJECT_SCRIPTS_STEP);
@@ -709,6 +712,9 @@ async function runTask(taskInfo) {
 			taskInfo.done();
 			return;
 		}
+	}
+	if (taskInfo.cancelled) {
+		return;
 	}
 	taskInfo.options.taskId = taskId;
 	try {
