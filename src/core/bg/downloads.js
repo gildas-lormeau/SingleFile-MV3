@@ -248,9 +248,9 @@ async function downloadContent(blob, message, tab) {
 		} else if (message.saveWithWebDAV) {
 			response = await saveWithWebDAV(message.taskId, encodeSharpCharacter(message.filename), blob, message.webDAVURL, message.webDAVUser, message.webDAVPassword, { filenameConflictAction: message.filenameConflictAction, prompt });
 		} else if (message.saveWithMCP) {
-			response = await saveWithMCP(message.taskId, encodeSharpCharacter(message.filename), blob, message.mcpServerUrl, message.mcpAuthToken, { filenameConflictAction: message.filenameConflictAction, prompt });
+			response = await saveWithMCP(message.taskId, message.filename, blob, message.mcpServerUrl, message.mcpAuthToken, { filenameConflictAction: message.filenameConflictAction, prompt });
 		} else if (message.saveToGDrive) {
-			await saveToGDrive(message.taskId, encodeSharpCharacter(message.filename), blob, {
+			await saveToGDrive(message.taskId, message.filename, blob, {
 				forceWebAuthFlow: message.forceWebAuthFlow
 			}, {
 				onProgress: (offset, size) => ui.onUploadProgress(tabId, offset, size),
@@ -258,7 +258,7 @@ async function downloadContent(blob, message, tab) {
 				prompt
 			});
 		} else if (message.saveToDropbox) {
-			await saveToDropbox(message.taskId, encodeSharpCharacter(message.filename), blob, {
+			await saveToDropbox(message.taskId, message.filename, blob, {
 				onProgress: (offset, size) => ui.onUploadProgress(tabId, offset, size),
 				filenameConflictAction: message.filenameConflictAction,
 				prompt
@@ -505,10 +505,10 @@ async function saveCompressedContent(message, tab, mimeType, compress) {
 			response = await saveWithWebDAV(message.taskId, encodeSharpCharacter(message.filename), blob, message.webDAVURL, message.webDAVUser, message.webDAVPassword, { filenameConflictAction: message.filenameConflictAction, prompt });
 		} else if (message.saveWithMCP) {
 			const blob = await (await fetch(blobURI)).blob();
-			response = await saveWithMCP(message.taskId, encodeSharpCharacter(message.filename), blob, message.mcpServerUrl, message.mcpAuthToken, { filenameConflictAction: message.filenameConflictAction, prompt });
+			response = await saveWithMCP(message.taskId, message.filename, blob, message.mcpServerUrl, message.mcpAuthToken, { filenameConflictAction: message.filenameConflictAction, prompt });
 		} else if (message.saveToGDrive) {
 			const blob = await (await fetch(blobURI)).blob();
-			await saveToGDrive(message.taskId, encodeSharpCharacter(message.filename), blob, {
+			await saveToGDrive(message.taskId, message.filename, blob, {
 				forceWebAuthFlow: message.forceWebAuthFlow
 			}, {
 				onProgress: (offset, size) => ui.onUploadProgress(tabId, offset, size),
@@ -517,7 +517,7 @@ async function saveCompressedContent(message, tab, mimeType, compress) {
 			});
 		} else if (message.saveToDropbox) {
 			const blob = await (await fetch(blobURI)).blob();
-			await saveToDropbox(message.taskId, encodeSharpCharacter(message.filename), blob, {
+			await saveToDropbox(message.taskId, message.filename, blob, {
 				onProgress: (offset, size) => ui.onUploadProgress(tabId, offset, size),
 				filenameConflictAction: message.filenameConflictAction,
 				prompt
@@ -632,7 +632,7 @@ function openTab(tab, url) {
 }
 
 function encodeSharpCharacter(path) {
-	return path.replace(/#/g, "%23");
+	return path.replace(/%/g, "%25").replace(/#/g, "%23");
 }
 
 function getRegExp(string) {

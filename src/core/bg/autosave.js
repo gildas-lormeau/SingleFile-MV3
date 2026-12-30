@@ -226,14 +226,14 @@ async function saveContent(message, tab) {
 				if (!skipped) {
 					if (options.saveToGDrive) {
 						const content = await (await fetch(pageData.url)).blob();
-						await downloads.saveToGDrive(message.taskId, downloads.encodeSharpCharacter(pageData.filename), content, {
+						await downloads.saveToGDrive(message.taskId, pageData.filename, content, {
 							forceWebAuthFlow: options.forceWebAuthFlow
 						}, {
 							filenameConflictAction: options.filenameConflictAction
 						});
 					} else if (options.saveToDropbox) {
 						const content = await (await fetch(pageData.url)).blob();
-						await downloads.saveToDropbox(message.taskId, downloads.encodeSharpCharacter(pageData.filename), content, {
+						await downloads.saveToDropbox(message.taskId, pageData.filename, content, {
 							filenameConflictAction: options.filenameConflictAction
 						});
 					} else if (options.saveWithWebDAV) {
@@ -243,7 +243,7 @@ async function saveContent(message, tab) {
 						});
 					} else if (options.saveWithMCP) {
 						const content = await (await fetch(pageData.url)).blob();
-						await downloads.saveWithMCP(message.taskId, downloads.encodeSharpCharacter(pageData.filename), content, options.mcpServerUrl, options.mcpAuthToken, {
+						await downloads.saveWithMCP(message.taskId, pageData.filename, content, options.mcpServerUrl, options.mcpAuthToken, {
 							filenameConflictAction: options.filenameConflictAction
 						});
 					} else if (options.saveToGitHub) {
@@ -276,7 +276,7 @@ async function saveContent(message, tab) {
 						const content = await (await fetch(pageData.url)).blob();
 						await downloads.saveToS3(
 							message.taskId,
-							pageData.filename,
+							downloads.encodeSharpCharacter(pageData.filename),
 							content,
 							options.S3Domain,
 							options.S3Region,
