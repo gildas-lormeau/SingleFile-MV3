@@ -306,8 +306,10 @@ async function saveContent(message, tab) {
 				}
 			}
 		} catch (error) {
-			saveError = error;
-			console.error("SingleFile: auto-save failed", options.url, error); // eslint-disable-line no-console
+			if (error.message != downloads.UPLOAD_CANCELLED_ERROR) {
+				saveError = error;
+				console.error("SingleFile: auto-save failed", options.url, error); // eslint-disable-line no-console
+			}
 		} finally {
 			if (message.taskId) {
 				business.onSaveEnd(message.taskId);
