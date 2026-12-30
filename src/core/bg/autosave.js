@@ -217,6 +217,7 @@ async function saveContent(message, tab) {
 				await companion.externalSave(options);
 			} else {
 				pageData = await offscreen.processPage(options);
+				downloads.checkCancelled(business.getTaskInfo(message.taskId));
 				let skipped, pageDownload;
 				if (!options.saveToGDrive && !options.saveWithWebDAV && !options.saveWithMCP && !options.saveToGitHub && !options.saveToDropbox && !options.saveWithCompanion && !options.saveToRestFormApi && !options.saveToS3) {
 					const testSkip = await downloads.testSkipSave(pageData.filename, options);
@@ -226,31 +227,31 @@ async function saveContent(message, tab) {
 				if (!skipped) {
 					if (options.saveToGDrive) {
 						const content = await (await fetch(pageData.url)).blob();
-						await downloads.saveToGDrive(message.taskId, pageData.filename, content, {
+						pageDownload = await downloads.saveToGDrive(message.taskId, pageData.filename, content, {
 							forceWebAuthFlow: options.forceWebAuthFlow
 						}, {
 							filenameConflictAction: options.filenameConflictAction
 						});
 					} else if (options.saveToDropbox) {
 						const content = await (await fetch(pageData.url)).blob();
-						await downloads.saveToDropbox(message.taskId, pageData.filename, content, {
+						pageDownload = await downloads.saveToDropbox(message.taskId, pageData.filename, content, {
 							filenameConflictAction: options.filenameConflictAction
 						});
 					} else if (options.saveWithWebDAV) {
 						const content = await (await fetch(pageData.url)).blob();
-						await downloads.saveWithWebDAV(message.taskId, downloads.encodeSharpCharacter(pageData.filename), content, options.webDAVURL, options.webDAVUser, options.webDAVPassword, {
+						pageDownload = await downloads.saveWithWebDAV(message.taskId, pageData.filename, content, options.webDAVURL, options.webDAVUser, options.webDAVPassword, {
 							filenameConflictAction: options.filenameConflictAction
 						});
 					} else if (options.saveWithMCP) {
 						const content = await (await fetch(pageData.url)).blob();
-						await downloads.saveWithMCP(message.taskId, pageData.filename, content, options.mcpServerUrl, options.mcpAuthToken, {
+						pageDownload = await downloads.saveWithMCP(message.taskId, pageData.filename, content, options.mcpServerUrl, options.mcpAuthToken, {
 							filenameConflictAction: options.filenameConflictAction
 						});
 					} else if (options.saveToGitHub) {
 						const content = await (await fetch(pageData.url)).blob();
-						await (await downloads.saveToGitHub(message.taskId, downloads.encodeSharpCharacter(pageData.filename), content, options.githubToken, options.githubUser, options.githubRepository, options.githubBranch, {
+						pageDownload = await downloads.saveToGitHub(message.taskId, pageData.filename, content, options.githubToken, options.githubUser, options.githubRepository, options.githubBranch, {
 							filenameConflictAction: options.filenameConflictAction
-						})).pushPromise;
+						});
 					} else if (options.saveWithCompanion && !options.compressContent) {
 						const content = await (await fetch(pageData.url)).text();
 						await companion.save({
@@ -274,9 +275,9 @@ async function saveContent(message, tab) {
 						);
 					} else if (options.saveToS3) {
 						const content = await (await fetch(pageData.url)).blob();
-						await downloads.saveToS3(
+						pageDownload = await downloads.saveToS3(
 							message.taskId,
-							downloads.encodeSharpCharacter(pageData.filename),
+							pageData.filename,
 							content,
 							options.S3Domain,
 							options.S3Region,
@@ -288,7 +289,8 @@ async function saveContent(message, tab) {
 					} else {
 						pageDownload = await downloads.downloadPage(pageData, options);
 					}
-					if (options.openSavedPage) {
+					skipped = Boolean(pageDownload && pageDownload.skipped);
+					if (options.openSavedPage && !skipped) {
 						const createTabProperties = { active: true, url: "/src/ui/pages/viewer.html?compressed=true&blobURI=" + pageData.url, windowId: tab.windowId };
 						const index = tab.index;
 						try {
@@ -300,7 +302,7 @@ async function saveContent(message, tab) {
 						}
 						browser.tabs.create(createTabProperties);
 					}
-					if (pageData.hash) {
+					if (pageData.hash && !skipped) {
 						await proof.add(pageData.hash, Object.assign({}, options, { originalUrl: options.url, title: pageData.title, filename: pageData.filename }), pageDownload);
 					}
 				}

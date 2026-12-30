@@ -23,7 +23,7 @@ const storage = {
 	}
 };
 const event = { addListener() { }, removeListener() { } };
-const errors = [];
+const errors = [], promptedNames = [];
 const PAGE_URL = "blob:page";
 const COMPRESSED_PAGE_DATA_URL = "blob:compressed-page-data";
 const PAGE = { content: "<!DOCTYPE html>", mimeType: "text/html" };
@@ -44,7 +44,12 @@ globalThis.browser = {
 			}
 		}
 	},
-	tabs: { ...tabEvents, async query() { return []; }, async sendMessage() { } },
+	tabs: { ...tabEvents, async query() { return []; }, async sendMessage(tabId, { method, value }) {
+		if (method == "content.prompt") {
+			promptedNames.push(value);
+			return "C# 2? 100%.html";
+		}
+	} },
 	i18n: { getMessage: key => key },
 	action: { onClicked: event },
 	commands: { onCommand: event },
@@ -279,3 +284,28 @@ test("the URL of a page saved on the disk leads to its file", async () => {
 	const { url } = await downloads.downloadPage({ url: "blob:page", filename: "page.html" }, {});
 	assert.equal(decodeURIComponent(new URL(url).pathname), path);
 });
+
+for (const [destination, options, folder] of [
+	["WebDAV", { saveWithWebDAV: true, webDAVURL: "https://dav.test/", webDAVUser: "user", webDAVPassword: "password" }, "/"],
+	["GitHub", { saveToGitHub: true, githubToken: "token", githubUser: "user", githubRepository: "repo", githubBranch: "main" }, "/repos/user/repo/contents/"],
+	["S3", S3_OPTIONS, "/"]
+]) {
+	test(destination + ": the names are not encoded when another name is asked", async () => {
+		const sent = [];
+		promptedNames.length = 0;
+		serviceFetch = async (url, { method }) => {
+			const name = decodeURIComponent(new URL(url).pathname);
+			const exists = name == folder + "C# 100%.html";
+			if (method == "PUT") {
+				if (exists) {
+					return Response.json({ message: "sha" }, { status: 422 });
+				}
+				sent.push(name);
+			}
+			return Response.json({ sha: "sha" }, { status: exists || method == "PUT" ? 200 : 404 });
+		};
+		await save("C# 100%.html", { ...options, filenameConflictAction: "prompt" });
+		assert.deepEqual(promptedNames, ["C# 100%.html"]);
+		assert.deepEqual(sent, [folder + "C# 2? 100%.html"]);
+	});
+}

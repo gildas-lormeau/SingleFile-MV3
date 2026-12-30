@@ -112,6 +112,7 @@ const BOOTSTRAP_SCRIPTS = [
 ];
 
 const tasks = [];
+const cancelledTaskIds = new Set();
 let currentTaskId = 1, maxParallelWorkers, processInForeground, onArchiveEnd, paused = false, endedTasksCount = 0, tasksStored = false, tasksStorePending = false;
 const tasksRestored = restoreTasks();
 ui.init({ isSavingTab, saveTabs, saveTabGroup, saveTabsInArchive, saveTabGroupInArchive, addTabsToArchive, addTabGroupToArchive, addUrlsToArchive, saveUrls, cancelTab, openEditor, saveSelectedLinks, batchSaveUrls });
@@ -813,6 +814,7 @@ function onInit(tab, pageDate) {
 }
 
 function onTabRemoved(tabId) {
+	tasks.filter(taskInfo => taskInfo.tab.id == tabId).forEach(taskInfo => taskInfo.tabRemoved = true);
 	cancelTab(tabId);
 	endAutoSaveTasks(tabId);
 }
@@ -1052,12 +1054,15 @@ async function getTasksInfo() {
 }
 
 function getTaskInfo(taskId) {
-	return tasks.find(taskInfo => taskInfo.id == taskId);
+	return tasks.find(taskInfo => taskInfo.id == taskId) || (cancelledTaskIds.has(taskId) ? { cancelled: true } : undefined);
 }
 
 function cancel(taskInfo, runNextTasks) {
 	const tabId = taskInfo.tab.id;
 	taskInfo.cancelled = true;
+	if (!taskInfo.tabRemoved) {
+		cancelledTaskIds.add(taskInfo.id);
+	}
 	if (tabId) {
 		browser.tabs.sendMessage(tabId, {
 			method: "content.cancelSave",
