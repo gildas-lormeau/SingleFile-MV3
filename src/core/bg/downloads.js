@@ -41,6 +41,7 @@ import { download } from "./download-util.js";
 import * as yabson from "./../../lib/yabson/yabson.js";
 import { RestFormApi } from "../../lib/../lib/rest-form-api/index.js";
 import * as offscreen from "./offscreen.js";
+import { keepAlive } from "./keep-alive.js";
 
 const partialContents = new Map();
 const tabData = new Map();
@@ -98,7 +99,7 @@ async function onMessage(message, sender) {
 	if (message.method.endsWith(".download")) {
 		business.onDownloadStart(sender.tab.id);
 		try {
-			return await downloadTabPage(message, sender.tab);
+			return await keepAlive(() => downloadTabPage(message, sender.tab));
 		} finally {
 			business.onDownloadEnd(sender.tab.id);
 		}
@@ -443,7 +444,7 @@ async function getArchiveErrorTab(savedTabs) {
 async function saveArchive(pages, message, tab) {
 	const mimeType = message.selfExtractingArchive ? SELF_EXTRACTING_ARCHIVE_MIME_TYPE : ARCHIVE_MIME_TYPE;
 	const archiveMessage = Object.assign({}, message, { url: null, taskId: undefined, mimeType });
-	await saveCompressedContent(archiveMessage, tab, mimeType, () => offscreen.createPagesArchive(pages.map(page => ({
+	await keepAlive(() => saveCompressedContent(archiveMessage, tab, mimeType, () => offscreen.createPagesArchive(pages.map(page => ({
 		id: page.id,
 		url: page.url,
 		title: page.title,
@@ -467,7 +468,7 @@ async function saveArchive(pages, message, tab) {
 		pageTransitions: message.archivePageTransitions,
 		createRootDirectory: message.createRootDirectory,
 		tocPage: message.archiveTableOfContents
-	}));
+	})));
 }
 
 async function saveCompressedContent(message, tab, mimeType, compress) {

@@ -27,6 +27,7 @@ import * as config from "./config.js";
 import * as business from "./business.js";
 import * as companion from "./companion.js";
 import * as downloads from "./downloads.js";
+import { keepAlive } from "./keep-alive.js";
 import * as tabsData from "./tabs-data.js";
 import * as ui from "./../../ui/bg/index.js";
 import * as proof from "./proof.js";
@@ -182,6 +183,10 @@ async function onInit(tab) {
 }
 
 async function saveContent(message, tab) {
+	await keepAlive(() => savePageContent(message, tab));
+}
+
+async function savePageContent(message, tab) {
 	const tabId = tab.id;
 	if (message.taskId) {
 		business.onSaveStart(message.taskId);
