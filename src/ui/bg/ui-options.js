@@ -153,6 +153,7 @@ const filenameConflictActionOverwriteLabel = document.getElementById("filenameCo
 const filenameConflictActionPromptLabel = document.getElementById("filenameConflictActionPromptLabel");
 const filenameConflictActionSkipLabel = document.getElementById("filenameConflictActionSkipLabel");
 const displayInfobarLabel = document.getElementById("displayInfobarLabel");
+const userScriptEnabledLabel = document.getElementById("userScriptEnabledLabel");
 const displayStatsLabel = document.getElementById("displayStatsLabel");
 const backgroundSaveLabel = document.getElementById("backgroundSaveLabel");
 const autoSaveDelayLabel = document.getElementById("autoSaveDelayLabel");
@@ -352,6 +353,7 @@ const maxResourceDelayEnabledInput = document.getElementById("maxResourceDelayEn
 const confirmFilenameInput = document.getElementById("confirmFilenameInput");
 const filenameConflictActionInput = document.getElementById("filenameConflictActionInput");
 const displayInfobarInput = document.getElementById("displayInfobarInput");
+const userScriptEnabledInput = document.getElementById("userScriptEnabledInput");
 const displayStatsInput = document.getElementById("displayStatsInput");
 const externalCapturePermissionsSection = document.getElementById("externalCapturePermissionsSection");
 const externalCapturePendingRequest = document.getElementById("externalCapturePendingRequest");
@@ -932,6 +934,7 @@ filenameConflictActionOverwriteLabel.textContent = browser.i18n.getMessage("opti
 filenameConflictActionPromptLabel.textContent = browser.i18n.getMessage("optionFilenameConflictActionPrompt");
 filenameConflictActionSkipLabel.textContent = browser.i18n.getMessage("optionFilenameConflictActionSkip");
 displayInfobarLabel.textContent = browser.i18n.getMessage("optionDisplayInfobar");
+userScriptEnabledLabel.textContent = browser.i18n.getMessage("optionUserScriptEnabled");
 displayStatsLabel.textContent = browser.i18n.getMessage("optionDisplayStats");
 backgroundSaveLabel.textContent = browser.i18n.getMessage("optionBackgroundSave");
 autoSaveDelayLabel.textContent = browser.i18n.getMessage("optionAutoSaveDelay");
@@ -1329,6 +1332,7 @@ async function refresh(profileName) {
 	confirmFilenameInput.checked = profileOptions.confirmFilename;
 	filenameConflictActionInput.value = profileOptions.filenameConflictAction;
 	displayInfobarInput.checked = profileOptions.displayInfobar;
+	userScriptEnabledInput.checked = profileOptions.userScriptEnabled;
 	displayStatsInput.checked = profileOptions.displayStats;
 	backgroundSaveInput.checked = profileOptions.backgroundSave;
 	autoSaveDelayInput.value = profileOptions.autoSaveDelay;
@@ -1575,6 +1579,7 @@ async function update() {
 			confirmFilename: confirmFilenameInput.checked,
 			filenameConflictAction: filenameConflictActionInput.value,
 			displayInfobar: displayInfobarInput.checked,
+			userScriptEnabled: userScriptEnabledInput.checked,
 			displayStats: displayStatsInput.checked,
 			backgroundSave: backgroundSaveInput.checked,
 			autoSaveDelay: Math.max(autoSaveDelayInput.value, 0),
